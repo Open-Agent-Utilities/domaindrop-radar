@@ -155,6 +155,21 @@ async def meter_mw(request, call_next):
 
 def ok(data, **meta): return {"ok": True, "data": data, "meta": meta or {}}
 
+def _selfserve_ip_guard(request, conn_):
+    """Rate-limit free key minting: 5/day per IP.Best-effort; IP from CF/XFF headers."""
+    ip = (request.headers.get("x-forwarded-for", request.headers.get("cf-connecting-ip", ""))
+          .split(",")[0].strip() or (request.client.host if request.client else "unknown"))
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    conn_.execute("""CREATE TABLE IF NOT EXISTS key_ips(day TEXT, ip TEXT, n INT DEFAULT 0,
+                     PRIMARY KEY(day, ip))""")
+    row = conn_.execute("SELECT n FROM key_ips WHERE day=? AND ip=?", (day, ip)).fetchone()
+    if row and row["n"] >= 5:
+        raise HTTPException(429, detail={"error": "too_many_free_keys_from_ip",
+            "retry": "tomorrow", "note": "paid tiers unaffected"})
+    conn_.execute("""INSERT INTO key_ips(day,ip,n) VALUES(?,?,1)
+                     ON CONFLICT(day,ip) DO UPDATE SET n=n+1""", (day, ip))
+    conn_.commit()
+
 # --------------------------- ED.net (cookie-file based) -------------------
 def ed_cookie():
     if EDNET_COOKIE_FILE.exists():
@@ -240,6 +255,60 @@ def enrich(domain: str, deep: bool = False):
     return out
 
 # --------------------------- endpoints -----------------------------------
+
+_BACKFILL_STATE = {"running": False}
+
+def backfill_grades(batch: int = 12) -> int:
+    """Fill cdx_grade/years_span for ingested drops that were stored bare. Rate-polite (CDX sleep)."""
+    if _BACKFILL_STATE["running"]:
+        return -1
+    _BACKFILL_STATE["running"] = True
+    try:
+        rows = conn().execute(
+            "SELECT domain FROM drops WHERE cdx_grade IS NULL OR cdx_grade='' ORDER BY first_seen LIMIT ?",
+            (batch,)).fetchall()
+        done = 0
+        for r in rows:
+            dom = r["domain"]
+            cs = cdx_summary(dom)
+            dd = dns_dead(dom)
+            avail = "taken" if not dd else "available-free"
+            with _LOCK, conn() as c:
+                c.execute("UPDATE drops SET cdx_grade=?, years_span=?, available=?, last_checked=datetime('now') WHERE domain=?",
+                          (cs["grade"], cs["years_span"], avail, dom))
+            done += 1
+            time.sleep(2)  # web.archive.org politeness
+        return done
+    finally:
+        _BACKFILL_STATE["running"] = False
+
+def _backfill_daemon():
+    def loop():
+        while True:
+            try:
+                backfill_grades(batch=12)
+            except Exception as exc:
+                print(f"[backfill] err {exc}", flush=True)
+            time.sleep(300)
+    import threading as _th
+    t = _th.Thread(target=loop, daemon=True)
+    t.start()
+
+_backfill_daemon()
+
+
+@app.post("/admin/grade_backfill")
+async def admin_grade_backfill(request: Request, batch: int = 25):
+    # token-guard via ingest token
+    body = await request.json() if request.headers.get("content-type","").startswith("application/json") else {}
+    tok = (body or {}).get("token") or request.query_params.get("token","")
+    if tok != _INGEST_TOKEN:
+        raise HTTPException(403, detail={"error": "bad_token"})
+    done = await asyncio.get_event_loop().run_in_executor(None, backfill_grades, min(int(batch), 50))
+    pending = conn().execute("SELECT COUNT(*) c FROM drops WHERE cdx_grade IS NULL OR cdx_grade=''").fetchone()["c"]
+    return ok({"graded_now": done, "pending": pending})
+
+
 @app.get("/health")
 def health(): return {"ok": True, "data": {"status": "up", "service": "DropRadar", "version": "1.0.0"}}
 
@@ -301,6 +370,7 @@ async def add_watch(request: Request, authpair: tuple = Depends(auth_dep)):
 
 @app.post("/keys/self-serve")
 async def self_serve(request: Request):
+    _selfserve_ip_guard(request, conn() if callable(conn) else conn)
     try: body = await request.json()
     except Exception: body = {}
     email = (body.get("email") or "").strip().lower()
