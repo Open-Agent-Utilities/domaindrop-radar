@@ -478,7 +478,7 @@ async def stripe_webhook(request: Request):
         print(f"[billing] DropRadar PAID {tier} by {email}", flush=True)
     return {"ok": True, "data": {"ignored": et}}
 
-@app.get("/admin/stats")
+@app.get("/admin/stats", include_in_schema=False)
 async def admin_stats(creds: HTTPBasicCredentials | None = Depends(HTTPBasic(auto_error=False))):
     if creds is None or not (creds.username == ADMIN_USER and creds.password == ADMIN_PASS):
         raise HTTPException(401, detail={"error": "admin_auth_required"}, headers={"WWW-Authenticate": "Basic realm=dr-admin"})
@@ -489,7 +489,7 @@ async def admin_stats(creds: HTTPBasicCredentials | None = Depends(HTTPBasic(aut
                    "paid": c.execute("SELECT COUNT(*) c FROM invoices WHERE source='stripe'").fetchone()["c"],
                    "active_keys": c.execute("SELECT COUNT(*) c FROM api_keys WHERE active=1").fetchone()["c"]})
 
-@app.post("/admin/ingest")
+@app.post("/admin/ingest", include_in_schema=False)
 async def admin_ingest(request: Request, keywords: str = "health,coffee,water,sleep,nursing,dna,driving,pension,energy,coin",
                        creds: HTTPBasicCredentials | None = Depends(HTTPBasic(auto_error=False))):
     if creds is None or not (creds.username == ADMIN_USER and creds.password == ADMIN_PASS):
