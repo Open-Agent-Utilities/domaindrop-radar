@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DomainDrop Radar — Expired-Domain Intelligence API</title>
+<meta name="description" content="Freshly-dropped domains with history grades, backlink profiles, and niche tags — as a clean JSON API. Free tier, no credit card, MCP manifest included.">
+<style>
+:root{--ink:#16211b;--accent:#0e9f6e;--bg:#f7faf9;--card:#fff;--line:#dbe7e1}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:16px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+.wrap{max-width:1060px;margin:0 auto;padding:24px}
+header{border-bottom:1px solid var(--line);padding:16px 0;display:flex;justify-content:space-between;align-items:center}
+.logo{font-weight:700;font-size:19px}
+nav a{margin-left:22px;color:var(--accent);text-decoration:none;font-size:14px}
+h1{font-size:32px;margin:40px 0 12px;letter-spacing:-.02em}
+.sub{color:#4a5f56;font-size:17px;max-width:660px}
+.cta{display:inline-block;background:var(--accent);color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600;margin-top:20px}
+.badge{background:#d1fae5;color:#065f46;padding:3px 10px;border-radius:99px;font-size:12px;margin-left:10px;vertical-align:middle}
+h2{margin:40px 0 10px;font-size:23px}
+table{width:100%;border-collapse:collapse;font-size:14px;margin:12px 0}
+th,td{padding:9px;border-bottom:1px solid var(--line);text-align:left}
+pre{background:#0e1a15;color:#d8efe5;padding:14px;border-radius:8px;overflow-x:auto;font-size:13px;margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:28px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px}
+.card.hl{outline:2px solid var(--accent)}
+.price{font-size:26px;font-weight:700;margin:6px 0}
+ul.feat{list-style:none;font-size:14px;margin-top:10px}
+ul.feat li{padding:3px 0;border-top:1px dashed var(--line)}
+footer{border-top:1px solid var(--line);margin-top:52px;padding:18px 0;color:#6b7c74;font-size:13px}
+.btn{display:inline-block;padding:8px 14px;border-radius:6px;text-decoration:none;font-size:14px;font-weight:600;margin-top:10px;background:#e6f5ef;color:#0b7a53}
+</style>
+</head>
+<body>
+<header><div class="wrap" style="display:flex;justify-content:space-between;align-items:center;padding:0">
+<div class="logo">DomainDrop&nbsp;Radar</div>
+<nav><a href="#pricing">Pricing</a><a href="/docs">Docs</a><a href="mailto:support@consensus-protocol-v4.org">Contact</a></nav>
+</div></header>
+
+<main class="wrap">
+<h1>Expired domains, graded &amp; searchable — as a JSON API.</h1>
+<p class="sub">Stop scrolling endless auction pages. Get freshly-dropped domains with archive-history grades, backlink stats, and niche tags — delivered over a clean REST API with a free tier. Built for PBN builders, domain investors, and automated agents.</p>
+<p><a class="cta" href="/docs#get-access">Get a free API key</a><span class="badge">no card needed</span></p>
+
+<h2>Sample output</h2>
+<pre>
+GET /v1/drops/today
+
+{
+  "ok": true,
+  "data": {
+    "drops": [
+      {
+        "domain": "blue-filters.de",
+        "cdx_grade": "RICH",
+        "years_span": "2011-2022",
+        "available": "available-free",
+        "niche_tags": ["water"],
+        "backlinks": {"rd": 82, "spam_score": 51}
+      }
+    ]
+  }
+}
+</pre>
+
+<h2>Endpoints</h2>
+<table>
+<tr><th>Endpoint</th><th>Description</th></tr>
+<tr><td><code>GET /v1/drops/today</code></td><td>Freshly-indexed drops, pre-screened (spam-filtered, history-graded)</td></tr>
+<tr><td><code>GET /v1/drops/search?niche=health</code></td><td>Niche-tagged search across our full indexed corpus</td></tr>
+<tr><td><code>GET /v1/domain/{d}/report</code></td><td>Full dossier: Wayback years, availability status, backlinks, spam score</td></tr>
+<tr><td><code>POST /v1/watches</code></td><td>Create watchlist: email + criteria → daily digest</td></tr>
+</table>
+
+<h2>What we grade (and competitors don't)</h2>
+<table>
+<tr><th>Signal</th><th>Raw lists sell</th><th>DropRadar includes</th></tr>
+<tr><td>DNS status</td><td>✔</td><td>✔ (with re-registration detection)</td></tr>
+<tr><td>Archive history grade (RICH/OK/THIN)</td><td>—</td><td>✔ (Wayback CDX analysed)</td></tr>
+<tr><td>Year-span continuity</td><td>—</td><td>✔</td></tr>
+<tr><td>Spam-anchor detection via DFS</td><td>—</td><td>✔ (paid tier)</td></tr>
+<tr><td>Niche auto-tagging</td><td>manual</td><td>✔ automatic</td></tr>
+<tr><td>Machine-readable output</td><td>CSV/PDF</td><td>JSON API + MCP manifest</td></tr>
+</table>
+
+<h2 id="pricing">Pricing</h2>
+<div class="grid">
+<div class="card"><h3>Scout</h3><div class="price">€0</div>
+<ul class="feat"><li>20 API calls/month</li><li>Yesterday's drops</li><li>History grades included</li></ul></div>
+<div class="card hl"><h3>Radar</h3><div class="price">€29</div><div class="per" style="color:#6b7c74;font-size:13px">per month</div>
+<ul class="feat"><li>1,000 calls/month</li><li>Full daily feed</li><li>Watchlists + email digests</li><li>Rich-grade filter</li></ul>
+<a class="btn" href="#" onclick="buy('radar');return false">Choose Radar</a></div>
+<div class="card"><h3>Desk</h3><div class="price">€99</div><div class="per" style="color:#6b7c74;font-size:13px">per month</div>
+<ul class="feat"><li>5,000 calls/month</li><li>DFS backlinks + spam score</li><li>Niche filters</li><li>Webhook alerts</li></ul>
+<a class="btn" href="#" onclick="buy('desk');return false">Choose Desk</a></div>
+</div>
+
+<h2>Built for agents too</h2>
+<p>MCP tool manifest at <code>/.well-known/mcp-manifest.json</code> — agents autodiscover us.
+Quota errors are structured JSON with <code>upgrade_url</code>, not HTML error pages.</p>
+
+<footer>
+DomainDrop Radar · operated by Open Agents · support@consensus-protocol-v4.org<br>
+Data derived from public sources (Wayback Machine, public DNS, ExpiredDomains aggregation).
+Not affiliated with those services. © 2026 Open Agents
+</footer>
+</main>
+<script>
+async function buy(t){const el=event.target;el.textContent='Redirecting…';
+const r=await fetch(`/checkout/${t}`,{method:'POST'});const j=await r.json();
+if(j.ok&&j.data.checkout_url)location.href=j.data.checkout_url;
+else{el.textContent='Retry';}}
+</script>
+</body>
+</html>

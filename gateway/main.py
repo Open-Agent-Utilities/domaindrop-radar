@@ -1,0 +1,446 @@
+"""DropRadar — Expired-domain intelligence API. Canon v2 (2026-11-30)."""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import os
+import re
+import secrets
+import socket
+import sqlite3
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, PlainTextResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from pydantic import BaseModel
+
+BASE_DIR = Path(__file__).resolve().parents[1]
+DB_PATH = os.environ.get("DR_DB_PATH", str(BASE_DIR / "data" / "dropradar.db"))
+ADMIN_USER = os.environ.get("DR_ADMIN_USER", "dradmin")
+ADMIN_PASS = os.environ.get("DR_ADMIN_PASS", "Dropradar-adm1n-2026")
+HDRS = {"User-Agent": "Mozilla/5.0 (compatible; DropRadarBot/1.0; +https://consensus-protocol-v4.org)"}
+EDNET_COOKIE_FILE = BASE_DIR / "data" / "ednet_cookie.txt"
+
+# ingest token — stable across restarts
+INGEST_TOKEN_FILE = BASE_DIR / "data" / "ingest_token.txt"
+INGEST_TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+if not INGEST_TOKEN_FILE.exists():
+    INGEST_TOKEN_FILE.write_text("dr-" + secrets.token_urlsafe(16))
+_INGEST_TOKEN = INGEST_TOKEN_FILE.read_text().strip()
+
+TIERS = {"free": {"monthly_quota": 20}, "radar": {"monthly_quota": 1000}, "desk": {"monthly_quota": 5000}}
+TIER_PRICES_EUR = {"radar": 29, "desk": 99}
+
+JUNK_RE = re.compile(r"gacor|toto|casino|kasino|slot\b|porn|escort|forex|mirror|зеркал|stream", re.I)
+GOOD_TLDS = (".com", ".net", ".org", ".de", ".es", ".eu", ".mx", ".lt", ".nl", ".info", ".me", ".io")
+NOT_ALLOWED = {"market-insight-global.com", "py-lib-repository.dev", "consensus-protocol-v4.org",
+               "jackpotcity-bonus.net", "colonoscopyrisks.net", "express-coffee.com",
+               "rusatom-energy.com", "air-sleep.com"}
+NICHE_TAGS = {
+    "health": ["health", "clinic", "care", "med"],
+    "coffee": ["coffee", "espresso", "cafe", "roast"],
+    "water": ["filter", "water", "aqua"],
+    "sleep": ["sleep", "snore", "dream"],
+    "nursing": ["nurse", "nursing"],
+    "dna": ["dna", "gene", "genome"],
+    "driving": ["driving", "license", "road"],
+    "pension": ["pension", "fund", "retire"],
+    "energy": ["energy", "power", "fuel", "grid"],
+    "crypto": ["coin", "token", "block", "crypto"],
+}
+
+def tag_domain(d: str):
+    lab = d.lower().split(".")[0].replace("-", "")
+    return [n for n, kws in NICHE_TAGS.items() if any(k in lab for k in kws)]
+
+app = FastAPI(title="DomainDrop Radar API", version="1.0.0")
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
+
+# --------------------------- metering ------------------------------------
+def _conn():
+    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(DB_PATH, timeout=30); c.row_factory = sqlite3.Row
+    c.execute("PRAGMA journal_mode=WAL"); return c
+
+_LOCK = threading.Lock()
+
+conn = _conn  # alias kept for backward compat
+
+
+def migrate():
+    with conn() as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS api_keys(key_hash TEXT PRIMARY KEY, prefix TEXT, tier TEXT,
+            created_utc TEXT, active INT DEFAULT 1, label TEXT DEFAULT '', email TEXT DEFAULT '');
+        CREATE TABLE IF NOT EXISTS usage_month(month TEXT, key_hash TEXT, calls INT DEFAULT 0,
+            PRIMARY KEY(month, key_hash));
+        CREATE TABLE IF NOT EXISTS drops(domain TEXT PRIMARY KEY, source TEXT, first_seen TEXT,
+            bl INT DEFAULT 0, rd INT DEFAULT 0, spam INT DEFAULT -1, dr_rank INT DEFAULT -1,
+            cdx_grade TEXT DEFAULT '', years_span TEXT DEFAULT '', niche_tags TEXT DEFAULT '',
+            available TEXT DEFAULT 'unknown', last_checked TEXT);
+        CREATE TABLE IF NOT EXISTS watches(id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT,
+            criteria_json TEXT, created_utc TEXT, active INT DEFAULT 1);
+        CREATE TABLE IF NOT EXISTS invoices(id INTEGER PRIMARY KEY AUTOINCREMENT, created_utc TEXT,
+            source TEXT, external_id TEXT, tier TEXT, email TEXT, payload_json TEXT DEFAULT '{}');
+        """)
+migrate()
+
+def _h(x): return hashlib.sha256(x.encode()).hexdigest()
+def _month():
+    n = datetime.now(timezone.utc); return f"{n.year:04d}-{n.month:02d}"
+
+def issue_key(tier, label="", email=""):
+    raw = "dr_" + secrets.token_urlsafe(24)
+    with _LOCK, conn() as c:
+        c.execute("INSERT OR REPLACE INTO api_keys VALUES(?,?,?,?,1,?,?)",
+                  (_h(raw), raw[:6], tier, datetime.now(timezone.utc).isoformat(timespec="seconds"), label, email))
+    return raw
+
+def lookup_key(raw):
+    return conn().execute("SELECT key_hash,tier,active FROM api_keys WHERE key_hash=?", (_h(raw),)).fetchone()
+
+def usage(kh):
+    r = conn().execute("SELECT calls FROM usage_month WHERE month=? AND key_hash=?", (_month(), kh)).fetchone()
+    return r["calls"] if r else 0
+
+def incr(kh, n=1):
+    with _LOCK, conn() as c:
+        c.execute("INSERT INTO usage_month VALUES(?,?,?) ON CONFLICT(month,key_hash) DO UPDATE SET calls=calls+?",
+                  (_month(), kh, n, n))
+
+def remaining(tier, kh):
+    return max(0, TIERS[tier]["monthly_quota"] - usage(kh))
+
+def record_inv(source, ext, tier, email, payload={}):
+    with conn() as c:
+        c.execute("INSERT INTO invoices(created_utc,source,external_id,tier,email,payload_json) VALUES(?,?,?,?,?,?)",
+                  (datetime.now(timezone.utc).isoformat(timespec="seconds"), source, ext, tier, email, json.dumps(payload)))
+
+def invoice_seen(ext):
+    return conn().execute("SELECT 1 FROM invoices WHERE external_id=?", (ext,)).fetchone() is not None
+
+# --------------------------- auth ----------------------------------------
+async def auth_dep(authorization: str | None = Header(default=None)):
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(401, detail={"error": "missing_api_key",
+            "free_key": "POST /keys/self-serve with {email}"})
+    row = lookup_key(authorization.split(None, 1)[1].strip())
+    if row is None: raise HTTPException(401, detail={"error": "invalid_api_key"})
+    if not row["active"]: raise HTTPException(403, detail={"error": "key_disabled"})
+    rem = remaining(row["tier"], row["key_hash"])
+    if rem <= 0:
+        raise HTTPException(429, detail={"error": "quota_exceeded",
+            "upgrade": "https://consensus-protocol-v4.org/#pricing"})
+    return row, rem
+
+@app.middleware("http")
+async def meter_mw(request, call_next):
+    resp = await call_next(request)
+    kr = getattr(request.state, "dr_key", None)
+    if kr is not None:
+        incr(kr["key_hash"])
+        resp.headers["X-QuotaRemaining"] = str(max(0, remaining(kr["tier"], kr["key_hash"]) - 1))
+        resp.headers["X-DR-Tier"] = kr["tier"]
+    return resp
+
+def ok(data, **meta): return {"ok": True, "data": data, "meta": meta or {}}
+
+# --------------------------- ED.net (cookie-file based) -------------------
+def ed_cookie():
+    if EDNET_COOKIE_FILE.exists():
+        ck = EDNET_COOKIE_FILE.read_text().strip()
+        if ck and "ExpiredDomainssessid" in ck: return ck
+    return ""
+
+def ed_pull(keyword: str, fbl: int = 20, limit: int = 60):
+    ck = ed_cookie()
+    if not ck: return []
+    H = {"User-Agent": HDRS["User-Agent"], "Cookie": ck,
+         "Content-Type": "application/x-www-form-urlencoded",
+         "Referer": "https://member.expireddomains.net/domains/combinedexpired/"}
+    body = urllib.parse.urlencode({"fdomainand": keyword, "flimit": limit, "fbl": fbl, "o": 2}).encode()
+    try:
+        h = urllib.request.urlopen(urllib.request.Request(
+            "https://member.expireddomains.net/domains/combinedexpired/", data=body, headers=H), timeout=90).read().decode()
+        return re.findall(r'<td class="field_domain"><a href="/goto/[^"]+"[^>]*title="([^"]+)"', h)
+    except Exception as e:
+        print("[ednet] pull err:", repr(e)[:90], flush=True); return []
+
+def dns_dead(d):
+    try: socket.getaddrinfo(d, 80); return False
+    except Exception: return True
+
+def cdx_summary(domain):
+    url = (f"https://web.archive.org/cdx/search/cdx?url={domain}&matchType=domain&output=json"
+           "&fl=timestamp,statuscode&collapse=timestamp:6&limit=100")
+    for _ in range(2):
+        try:
+            j = json.loads(urllib.request.urlopen(urllib.request.Request(url, headers=HDRS), timeout=45).read())
+            yrs = sorted({r[0][:4] for r in j[1:]}) if len(j) > 1 else []
+            ok200 = sum(1 for r in j[1:] if r[1] == "200")
+            if len(yrs) >= 4 and ok200 >= 8: grade = "RICH"
+            elif ok200 >= 3 and yrs: grade = "OK"
+            elif ok200 >= 1: grade = "THIN"
+            else: grade = "EMPTY"
+            return {"grade": grade, "years_span": (f"{yrs[0]}-{yrs[-1]}" if yrs else ""), "ok200": ok200}
+        except Exception:
+            time.sleep(3)
+    return {"grade": "UNKNOWN", "years_span": "", "ok200": 0}
+
+def ingest_cycle(keywords):
+    added = 0
+    for kw in keywords:
+        for d in ed_pull(kw):
+            lab = d.lower().split(".")[0]
+            if JUNK_RE.search(d) or len(lab) > 22 or not d.lower().endswith(GOOD_TLDS): continue
+            if d in NOT_ALLOWED: continue
+            if dns_dead(d):
+                now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                with _LOCK, conn() as c:
+                    cur = c.execute("""INSERT INTO drops(domain,source,first_seen,bl,rd,spam,dr_rank,
+                        cdx_grade,years_span,niche_tags,available,last_checked)
+                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+                        ON CONFLICT(domain) DO UPDATE SET last_checked=excluded.last_checked""",
+                        (d, f"ed:{kw}", now, 0,0,-1,-1,"","","[]","available-free",now))
+                    added += 1 if cur.rowcount > 0 else 0
+        time.sleep(2)
+    return {"added": added, "keywords_scanned": len(keywords)}
+
+def enrich(domain: str, deep: bool = False):
+    out = {"domain": domain, "dns_dead": dns_dead(domain), "tags": tag_domain(domain)}
+    out["cdx"] = cdx_summary(domain)
+    out["available"] = "taken" if not out["dns_dead"] else "available-free"
+    if deep:
+        try:
+            env = dict(l.split("=", 1) for l in (Path.home()/".hermes/credentials/dataforseo.env").read_text().splitlines() if "=" in l and not l.startswith("#"))
+            H = {"Authorization": "Basic " + __import__("base64").b64encode(
+                f"{env['DATAFORSEO_LOGIN']}:{env['DATAFORSEO_PASSWORD']}".encode()).decode(),
+                 "Content-Type": "application/json"}
+            for ep, key in [("bulk_referring_domains", "backlinks"), ("bulk_spam_score", "spam")]:
+                req = urllib.request.Request(f"https://api.dataforseo.com/v3/backlinks/{ep}/live",
+                    data=json.dumps({"targets": [domain]}).encode(), headers=H, method="POST")
+                it = json.loads(urllib.request.urlopen(req, timeout=60).read())["tasks"][0]["result"][0]["items"][0]
+                if ep == "bulk_referring_domains":
+                    out["backlinks"] = {"rd": it.get("referring_domains"), "main_rd": it.get("referring_main_domains"),
+                                         "nofollow": it.get("referring_domains_nofollow")}
+                else:
+                    out.setdefault("backlinks", {})["spam_score"] = it.get("spam_score")
+        except Exception as e:
+            out["backlinks"] = {"error": str(e)[:120]}
+    return out
+
+# --------------------------- endpoints -----------------------------------
+@app.get("/health")
+def health(): return {"ok": True, "data": {"status": "up", "service": "DropRadar", "version": "1.0.0"}}
+
+@app.get("/v1/drops/today")
+async def drops_today(request: Request, limit: int = 20, authpair: tuple = Depends(auth_dep)):
+    row, rem = authpair; request.state.dr_key = row
+    cap = 10 if row["tier"] == "free" else min(limit, 100)
+    with conn() as c:
+        rows = c.execute("""SELECT domain,source,first_seen,bl,rd,spam,cdx_grade,years_span,niche_tags,available
+            FROM drops WHERE strftime('%s', first_seen) >= strftime('%s','now','-1 day')
+            ORDER BY first_seen DESC LIMIT ?""", (cap,)).fetchall()
+    if not rows:
+        asyncio.get_event_loop().run_in_executor(None, ingest_cycle,
+            ["health","coffee","water","sleep","nursing","dna","driving","pension","energy","coin"])
+        return ok({"drops": [], "note": "ingesting — retry in ~3 min"})
+    return ok({"drops": [dict(r) for r in rows]})
+
+@app.get("/v1/drops/search")
+async def drops_search(request: Request, niche: str = "", min_grade: str = "OK", limit: int = 30,
+                       authpair: tuple = Depends(auth_dep)):
+    row, rem = authpair; request.state.dr_key = row
+    with conn() as c:
+        rows = c.execute("SELECT * FROM drops WHERE cdx_grade>=? ORDER BY first_seen DESC LIMIT ?",
+                         (min_grade, min(limit, 100))).fetchall()
+    out = []
+    for r in rows:
+        tags = (r["niche_tags"] or "").split(",")
+        if niche and niche.lower() not in tags: continue
+        out.append(dict(r))
+    return ok({"matches": out, "count": len(out)})
+
+@app.get("/v1/domain/{domain}/report")
+async def domain_report(request: Request, domain: str, deep: int = 0, authpair: tuple = Depends(auth_dep)):
+    row, rem = authpair; request.state.dr_key = row
+    deep = bool(deep) and row["tier"] != "free"
+    data = await asyncio.get_event_loop().run_in_executor(None, enrich, domain, deep)
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with _LOCK, conn() as c:
+        c.execute("""INSERT INTO drops(domain,source,first_seen,bl,rd,spam,dr_rank,cdx_grade,years_span,niche_tags,available,last_checked)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(domain) DO UPDATE SET cdx_grade=excluded.cdx_grade,years_span=excluded.years_span,
+                last_checked=excluded.last_checked,available=excluded.available""",
+            (domain, "report", now, data.get("backlinks", {}).get("rd", 0),
+             data.get("backlinks", {}).get("main_rd", 0), data.get("backlinks", {}).get("spam_score", -1),
+             -1, data["cdx"]["grade"], data["cdx"]["years_span"], ",".join(data["tags"]),
+             data["available"], now))
+    return ok(data)
+
+@app.post("/v1/watches")
+async def add_watch(request: Request, authpair: tuple = Depends(auth_dep)):
+    row, rem = authpair; request.state.dr_key = row
+    body = await request.json()
+    email = (body.get("email") or "").strip().lower()
+    if "@" not in email: raise HTTPException(400, detail={"error": "invalid_email"})
+    with conn() as c:
+        c.execute("INSERT INTO watches(email,criteria_json,created_utc) VALUES(?,?,?)",
+                  (email, json.dumps(body.get("criteria", {})), datetime.now(timezone.utc).isoformat(timespec="seconds")))
+    return ok({"watch_added": True, "email": email})
+
+@app.post("/keys/self-serve")
+async def self_serve(request: Request):
+    try: body = await request.json()
+    except Exception: body = {}
+    email = (body.get("email") or "").strip().lower()
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        raise HTTPException(400, detail={"error": "invalid_email"})
+    key = issue_key(tier="free", label=f"self-serve:{email}", email=email)
+    record_inv(source="comp", ext=f"free:{email}", tier="free", email=email, payload={})
+    return {"ok": True, "data": {"api_key": key, "tier": "free",
+        "quota": TIERS["free"]["monthly_quota"], "docs": "https://consensus-protocol-v4.org/docs"}}
+
+@app.post("/checkout/{tier}")
+async def checkout(tier: str):
+    import httpx as _hx
+    amt = TIER_PRICES_EUR.get(tier)
+    if not amt: raise HTTPException(404, detail={"error": "unknown_tier", "valid": list(TIER_PRICES_EUR)})
+    sk = os.environ.get("STRIPE_SECRET_KEY", "")
+    names = {"radar": "DropRadar Radar", "desk": "DropRadar Desk"}
+    desc = {"radar": "Full daily feed, watchlists, email digests",
+            "desk": "DFS backlink metrics, niche filters, webhook alerts"}
+    form = {"mode": "subscription",
+        "success_url": "https://consensus-protocol-v4.org/thanks?session_id={CHECKOUT_SESSION_ID}",
+        "cancel_url": "https://consensus-protocol-v4.org/#pricing",
+        "client_reference_id": tier,
+        "line_items[0][quantity]": "1",
+        "line_items[0][price_data][currency]": "eur",
+        "line_items[0][price_data][unit_amount]": str(amt*100),
+        "line_items[0][price_data][recurring][interval]": "month",
+        "line_items[0][price_data][product_data][name]": names[tier],
+        "line_items[0][price_data][product_data][description]": desc[tier]}
+    async with _hx.AsyncClient(timeout=30) as cli:
+        r = await cli.post("https://api.stripe.com/v1/checkout/sessions", data=form,
+                           headers={"Authorization": f"Bearer {sk}"})
+    if r.status_code >= 400: raise HTTPException(502, detail={"error": "stripe_error", "body": r.text[:200]})
+    ss = r.json()
+    return {"ok": True, "data": {"checkout_url": ss["url"], "session_id": ss["id"], "tier": tier, "price_eur": amt}}
+
+@app.get("/pay/{tier}", include_in_schema=False)
+async def pay_redirect(tier: str):
+    j = await checkout(tier)
+    return RedirectResponse(j["data"]["checkout_url"], status_code=303)
+
+@app.get("/thanks", response_class=HTMLResponse)
+async def thanks(request: Request, session_id: str = ""):
+    sk = os.environ.get("STRIPE_SECRET_KEY", "")
+    if session_id and sk:
+        import httpx as _hx
+        async with _hx.AsyncClient(timeout=30) as cli:
+            r = await cli.get(f"https://api.stripe.com/v1/checkout/sessions/{session_id}",
+                              headers={"Authorization": f"Bearer {sk}"})
+        if r.status_code == 200:
+            sess = r.json()
+            if sess.get("payment_status") == "paid":
+                email = (sess.get("customer_details") or {}).get("email", "")
+                tier = sess.get("client_reference_id", "radar")
+                key = issue_key(tier=tier, label=f"stripe:{sess['id']}", email=email)
+                record_inv(source="stripe", ext=sess["id"], tier=tier, email=email, payload={**sess, "_issued_key": key})
+                import html as _h
+                return (f"<h2>You're in! 🎉</h2><p>Tier: <b>{_h.escape(tier)}</b></p>"
+                        f"<p>Your API key:</p><pre style='font-size:18px'>{_h.escape(key)}</pre>"
+                        f"<p>Docs: <a href='/docs'>consensus-protocol-v4.org/docs</a></p>")
+    return "<h2>Thanks!</h2><p>Key delivery in progress. Email support@consensus-protocol-v4.org if nothing in 10 min.</p>"
+
+@app.post("/webhooks/stripe")
+async def stripe_webhook(request: Request):
+    import hashlib, hmac as _hm
+    payload = await request.body()
+    sig = request.headers.get("Stripe-Signature", "")
+    secret = os.environ.get("DR_STRIPE_WEBHOOK_SECRET", "")
+    if secret and sig:
+        parts = dict(p.split("=", 1) for p in sig.split(",") if "=" in p)
+        calc = _hm.new(secret.encode(), f"{parts.get('t','')}.".encode() + payload, hashlib.sha256).hexdigest()
+        if not _hm.compare_digest(calc, parts.get("v1", "")):
+            return JSONResponse(status_code=400, content={"ok": False, "error": "bad_signature"})
+    try: ev = json.loads(payload)
+    except Exception: return JSONResponse(status_code=400, content={"ok": False, "error": "bad_json"})
+    et = ev.get("type", ""); ob = (ev.get("data") or {}).get("object") or {}
+    if et == "checkout.session.completed" and ob.get("payment_status") == "paid":
+        ext = ob.get("id", "")
+        if invoice_seen(ext): return {"ok": True, "data": {"duplicate": True}}
+        email = (ob.get("customer_details") or {}).get("email", "")
+        tier = ob.get("client_reference_id", "radar")
+        key = issue_key(tier=tier, label=f"stripe:{ext}", email=email)
+        record_inv(source="stripe", ext=ext, tier=tier, email=email, payload={**ob, "_issued_key": key})
+        print(f"[billing] DropRadar PAID {tier} by {email}", flush=True)
+    return {"ok": True, "data": {"ignored": et}}
+
+@app.get("/admin/stats")
+async def admin_stats(creds: HTTPBasicCredentials | None = Depends(HTTPBasic(auto_error=False))):
+    if creds is None or not (creds.username == ADMIN_USER and creds.password == ADMIN_PASS):
+        raise HTTPException(401, detail={"error": "admin_auth_required"}, headers={"WWW-Authenticate": "Basic realm=dr-admin"})
+    with conn() as c:
+        return ok({"drops_indexed": c.execute("SELECT COUNT(*) c FROM drops").fetchone()["c"],
+                   "rich_graded": c.execute("SELECT COUNT(*) c FROM drops WHERE cdx_grade='RICH'").fetchone()["c"],
+                   "available_now": c.execute("SELECT COUNT(*) c FROM drops WHERE available='available-free'").fetchone()["c"],
+                   "paid": c.execute("SELECT COUNT(*) c FROM invoices WHERE source='stripe'").fetchone()["c"],
+                   "active_keys": c.execute("SELECT COUNT(*) c FROM api_keys WHERE active=1").fetchone()["c"]})
+
+@app.post("/admin/ingest")
+async def admin_ingest(request: Request, keywords: str = "health,coffee,water,sleep,nursing,dna,driving,pension,energy,coin",
+                       creds: HTTPBasicCredentials | None = Depends(HTTPBasic(auto_error=False))):
+    if creds is None or not (creds.username == ADMIN_USER and creds.password == ADMIN_PASS):
+        raise HTTPException(401, detail={"error": "admin_auth_required"}, headers={"WWW-Authenticate": "Basic realm=dr-admin"})
+    kws = [k.strip() for k in keywords.split(",") if k.strip()]
+    asyncio.get_event_loop().run_in_executor(None, ingest_cycle, kws)
+    return ok({"ingest_started": True, "keywords": kws})
+
+@app.post("/admin/ingest_push")
+async def ingest_push(request: Request):
+    if request.headers.get("X-Ingest-Token", "") != _INGEST_TOKEN:
+        raise HTTPException(401, detail={"error": "bad_ingest_token"})
+    try: body = await request.json()
+    except Exception: raise HTTPException(400, detail={"error": "bad_json"})
+    added = 0
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with _LOCK, conn() as c:
+        for item in body.get("drops", []):
+            d = (item.get("domain") or "").lower()
+            if not d: continue
+            tags = ",".join(tag_domain(d))
+            cur = c.execute("""INSERT INTO drops(domain,source,first_seen,bl,rd,spam,dr_rank,
+                cdx_grade,years_span,niche_tags,available,last_checked)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(domain) DO UPDATE SET last_checked=excluded.last_checked""",
+                (d, f"gha:{item.get('source_tag','')}", now, 0, 0, -1, -1, "", "", tags, "available-free", now))
+            added += 1 if cur.rowcount > 0 else 0
+    print(f"[ingest-push] +{added} new drops", flush=True)
+    return ok({"added": added})
+
+# --------------------------- landing -------------------------------------
+STATIC = BASE_DIR / "static"
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+def home(): return (STATIC / "dropradar_home.html").read_text()
+
+@app.get("/docs", response_class=HTMLResponse)
+def docs(): return (STATIC / "dropradar_docs.html").read_text()
+
+@app.get("/robots.txt")
+def robots(): return PlainTextResponse("User-agent: *\\nAllow: /\\n")
+
+@app.get("/.well-known/mcp-manifest.json")
+def mcp_manifest():
+    return JSONResponse(content=json.loads((BASE_DIR / "sdks" / "mcp_manifest.json").read_text()))

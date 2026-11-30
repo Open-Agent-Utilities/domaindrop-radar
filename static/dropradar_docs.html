@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DropRadar API Reference</title>
+<style>
+body{font:15px/1.65 -apple-system,BlinkMacSystemFont,sans-serif;color:#16211b;background:#f7faf9;max-width:860px;margin:0 auto;padding:24px}
+header{border-bottom:1px solid #dbe7e1;padding:14px 0;display:flex;justify-content:space-between}
+a{color:#0e9f6e;text-decoration:none}
+h1{margin:30px 0 8px;font-size:26px}
+h2{margin:26px 0 8px;font-size:20px}
+code{background:#e6f2ed;padding:2px 5px;border-radius:4px}
+pre{background:#0e1a15;color:#d8efe5;padding:14px;border-radius:8px;overflow-x:auto;font-size:13px;margin:12px 0}
+.note{background:#fef9c3;border-left:3px solid #eab308;padding:10px 14px;border-radius:0 6px 6px 0;margin:12px 0;font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:14px;margin:10px 0}
+th,td{padding:8px;border-bottom:1px solid #dbe7e1;text-align:left}
+footer{border-top:1px solid #dbe7e1;margin-top:48px;padding:18px 0;color:#6b7c74;font-size:13px}
+.method{display:inline-block;font-weight:700;font-size:12px;background:#dcfce7;color:#166534;padding:2px 8px;border-radius:4px;margin-right:6px}
+input{padding:10px;border:1px solid #cbd5e1;border-radius:6px;width:60%}
+button{padding:10px 16px;background:#0e9f6e;color:#fff;border:0;border-radius:6px;cursor:pointer}
+</style>
+</head>
+<body>
+<header><b>DropRadar API Reference</b><a href="/">← home</a></header>
+
+<h1>Getting a free key</h1>
+<p>Type your email below — a Scout-tier key (20 calls/month) is issued instantly. No card.</p>
+<input id="ks-email" type="email" placeholder="you@example.com">
+<button onclick="getKey()">Get my key</button>
+<pre id="ks-result" style="display:none"></pre>
+<script>
+async function getKey(){
+ const b=document.querySelector('#ks-email ~ button');b.disabled=true;b.textContent='Issuing…';
+ const email=document.getElementById('ks-email').value;
+ const r=await fetch('/keys/self-serve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email})});
+ const j=await r.json();const out=document.getElementById('ks-result');out.style.display='block';
+ out.textContent = j.ok ? 'Your key (save it now):\n'+j.data.api_key+'\n\nQuota: '+j.data.quota+' calls/mo'
+                        : 'Error: '+(j.detail?.message||j.detail?.error||'unknown');
+ b.disabled=false;b.textContent='Get my key';
+}
+</script>
+
+<h2>Envelopes</h2>
+<p>Responses: <code>{"ok":true,"data":…,"meta":…}</code>. Errors: HTTP 4xx/5xx with <code>detail</code>.</p>
+<p>Headers on every metered call: <code>X-QuotaRemaining</code>, <code>X-DR-Tier</code>.</p>
+
+<h2>Endpoints</h2>
+<p><span class="method">GET</span> <b>/health</b> — service status, no auth.</p>
+<p><span class="method">GET</span> <b>/v1/drops/today?limit=20</b> — Freshly indexed drops, prescreened. Scout capped at 10 results, tier caps to 100.</p>
+<p><span class="method">GET</span> <b>/v1/drops/search?niche=&amp;min_grade=OK&amp;limit=30</b> — Filter by niche tag (health, coffee, water, sleep, nursing, dna, driving, pension, energy, crypto) or grade (RICH/OK/THIN).</p>
+<p><span class="method">GET</span> <b>/v1/domain/{domain}/report?deep=1</b> — Full dossier. <code>deep=1</code> on paid tiers adds DFS backlinks + spam score.</p>
+<p><span class="method">POST</span> <b>/v1/watches</b> — Body <code>{"email":"you@x.com","criteria":{"niche":"health","min_grade":"OK"}}</code> — creates daily digest subscription.</p>
+
+<h2>Example</h2>
+<pre>
+curl -H "Authorization: Bearer dr_YOUR_KEY" \
+  "https://consensus-protocol-v4.org/v1/drops/today"
+</pre>
+
+<h2>Python one-liner</h2>
+<pre>
+import urllib.request, json
+key = "dr_YOUR_KEY"
+req = urllib.request.Request(
+  "https://consensus-protocol-v4.org/v1/drops/today",
+  headers={"Authorization": f"Bearer {key}"})
+print(json.loads(urllib.request.urlopen(req).read())["data"]["drops"])
+</pre>
+
+<h2>MCP</h2>
+<p>Manifest at <code>/.well-known/mcp-manifest.json</code> for agent autodiscovery.</p>
+
+<footer>DomainDrop Radar · operated by Open Agents · support@consensus-protocol-v4.org<br>
+Derived from public data (Wayback Machine, DNS). Not affiliated with them.</footer>
+</body>
+</html>
