@@ -63,7 +63,7 @@ def tag_domain(d: str):
     lab = d.lower().split(".")[0].replace("-", "")
     return [n for n, kws in NICHE_TAGS.items() if any(k in lab for k in kws)]
 
-app = FastAPI(title="DomainDrop Radar API", version="1.0.0")
+app = FastAPI(title="DropRadar API", version="1.0.0", docs_url=None)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
 
 
@@ -573,8 +573,6 @@ def home(): return (STATIC / "dropradar_home.html").read_text()
 @app.get("/docs", response_class=HTMLResponse)
 def docs(): return (STATIC / "dropradar_docs.html").read_text()
 
-@app.get("/robots.txt")
-def robots(): return PlainTextResponse("User-agent: *\\nAllow: /\\n")
 
 @app.get("/.well-known/mcp-manifest.json")
 def mcp_manifest():
@@ -643,4 +641,9 @@ def _glama_json():
 @app.get("/.well-known/mcp-registry-auth", include_in_schema=False)
 def _registry_auth():
     return Response(content=_REGISTRY_AUTH + "\n", media_type="text/plain")
+# ---- SEO: sitemap.xml + robots.txt (shared module) ----
+import sys as _sse
+_sse.path.insert(0, "/home/hermes/apps/_shared")
+from seo import mount_seo_routes as _msr, audit_pages as _audp
+_SEO_INFO = _msr(app, 'dropradar')
 
