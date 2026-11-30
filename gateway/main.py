@@ -67,6 +67,9 @@ app = FastAPI(title="DomainDrop Radar API", version="1.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
 
 # --------------------------- metering ------------------------------------
+
+
+
 def _conn():
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
     c = sqlite3.connect(DB_PATH, timeout=30); c.row_factory = sqlite3.Row
@@ -76,6 +79,8 @@ _LOCK = threading.Lock()
 
 conn = _conn  # alias kept for backward compat
 
+
+conn = _conn  # compat alias (self-serve IP guard)
 
 def migrate():
     with conn() as c:
@@ -212,6 +217,9 @@ def cdx_summary(domain):
             time.sleep(3)
     return {"grade": "UNKNOWN", "years_span": "", "ok200": 0}
 
+RESERVED_DOMAINS = {"example.com", "example.org", "example.net", "test.com", "localhost"}
+
+
 def ingest_cycle(keywords):
     added = 0
     for kw in keywords:
@@ -315,16 +323,22 @@ def health(): return {"ok": True, "data": {"status": "up", "service": "DropRadar
 @app.get("/v1/drops/today")
 async def drops_today(request: Request, limit: int = 20, authpair: tuple = Depends(auth_dep)):
     row, rem = authpair; request.state.dr_key = row
-    cap = 10 if row["tier"] == "free" else min(limit, 100)
+    limit = max(1, min(int(limit), 100))
+    cap = min(limit, 10) if row["tier"] == "free" else limit
     with conn() as c:
-        rows = c.execute("""SELECT domain,source,first_seen,bl,rd,spam,cdx_grade,years_span,niche_tags,available
-            FROM drops WHERE strftime('%s', first_seen) >= strftime('%s','now','-1 day')
-            ORDER BY first_seen DESC LIMIT ?""", (cap,)).fetchall()
+        sql = ("SELECT DISTINCT domain,source,first_seen,bl,rd,spam,cdx_grade,years_span,niche_tags,available "
+               "FROM drops WHERE strftime('%s', first_seen) >= strftime('%s','now','-1 day') "
+               "AND lower(domain) NOT IN (" + ",".join("?"*len(RESERVED_DOMAINS)) + ") "
+               "AND (available IS NULL OR available='' OR available LIKE 'available%') "
+               "ORDER BY first_seen DESC LIMIT ?")
+        rows = c.execute(sql, (*RESERVED_DOMAINS, cap)).fetchall()
     if not rows:
         asyncio.get_event_loop().run_in_executor(None, ingest_cycle,
             ["health","coffee","water","sleep","nursing","dna","driving","pension","energy","coin"])
         return ok({"drops": [], "note": "ingesting — retry in ~3 min"})
-    return ok({"drops": [dict(r) for r in rows]})
+    ds = [dict(r) for r in rows]
+    return ok({"drops": ds, "returned": len(ds), "requested": limit,
+               "filtered": "reserved + taken excluded"})
 
 @app.get("/v1/drops/search")
 async def drops_search(request: Request, niche: str = "", min_grade: str = "OK", limit: int = 30,
