@@ -66,6 +66,13 @@ def tag_domain(d: str):
 app = FastAPI(title="DomainDrop Radar API", version="1.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
 
+
+# ---- branding ----
+import sys as _sb
+_sb.path.insert(0, "/home/hermes/apps/_shared")
+from branding import mount_brand_routes
+mount_brand_routes(app, 'dropradar')
+
 # --------------------------- metering ------------------------------------
 
 
@@ -305,7 +312,7 @@ def _backfill_daemon():
 _backfill_daemon()
 
 
-@app.post("/admin/grade_backfill")
+@app.post("/admin/grade_backfill", include_in_schema=False)
 async def admin_grade_backfill(request: Request, batch: int = 25):
     # token-guard via ingest token
     body = await request.json() if request.headers.get("content-type","").startswith("application/json") else {}
@@ -491,7 +498,7 @@ async def admin_ingest(request: Request, keywords: str = "health,coffee,water,sl
     asyncio.get_event_loop().run_in_executor(None, ingest_cycle, kws)
     return ok({"ingest_started": True, "keywords": kws})
 
-@app.post("/admin/ingest_push")
+@app.post("/admin/ingest_push", include_in_schema=False)
 async def ingest_push(request: Request):
     if request.headers.get("X-Ingest-Token", "") != _INGEST_TOKEN:
         raise HTTPException(401, detail={"error": "bad_ingest_token"})
@@ -624,6 +631,3 @@ def _smartparse(d):
             try: out[k]=ast.literal_eval(v)
             except Exception: out[k]=v
         else: out[k]=v
-    return out
-
-
