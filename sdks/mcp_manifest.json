@@ -1,68 +1,57 @@
 {
- "name": "domaindrop-radar",
- "description": "Expired-domain intelligence: freshly-dropped domains graded by archive history, backlinks (DFS), spam score, niche tags. Free tier: 20 calls/mo no card. Perfect for PBN builders, domain investors, brand protection agents.",
- "server": {
-  "transport": "http",
-  "base_url": "https://consensus-protocol-v4.org",
-  "auth": {
-   "type": "bearer",
-   "key_env": "DROPRADAR_API_KEY",
-   "free_key_signup": "https://consensus-protocol-v4.org/docs"
-  }
- },
- "tools": [
-  {
-   "name": "dropradar_drops_today",
-   "method": "GET",
-   "path": "/v1/drops/today",
-   "description": "Freshly-indexed expired domains, pre-screened (spam-filtered, history-graded RICH/OK)"
+  "name": "domaindrop-radar",
+  "description": "Recent ingested domain candidates and archive-based grading for a supplied domain.",
+  "server": {
+    "transport": "streamable-http",
+    "base_url": "https://consensus-protocol-v4.org",
+    "auth": {
+      "type": "bearer",
+      "key_env": "DROPRADAR_API_KEY",
+      "free_key_signup": "https://consensus-protocol-v4.org/docs"
+    },
+    "url": "https://consensus-protocol-v4.org/mcp"
   },
-  {
-   "name": "dropradar_search",
-   "method": "GET",
-   "path": "/v1/drops/search",
-   "params": {
-    "niche": "health|coffee|water|sleep|nursing|dna|driving|pension|energy|crypto",
-    "min_grade": "RICH|OK|THIN",
-    "limit": "int<=100"
-   },
-   "description": "Niche-tagged search across indexed drops"
-  },
-  {
-   "name": "dropradar_domain_report",
-   "method": "GET",
-   "path": "/v1/domain/{domain}/report",
-   "params": {
-    "domain": "domain.tld",
-    "deep": "0|1 (deep=1 paid tier adds DFS backlinks+spam score)"
-   },
-   "description": "Full dossier on one domain"
-  },
-  {
-   "name": "dropradar_add_watch",
-   "method": "POST",
-   "path": "/v1/watches",
-   "params": {
-    "email": "you@x.com",
-    "criteria": {
-     "niche": "str",
-     "min_grade": "str"
+  "tools": [
+    {
+      "name": "drop_recent",
+      "description": "Recently dropped expired domains",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "default": 20
+          }
+        }
+      }
+    },
+    {
+      "name": "drop_grade",
+      "description": "Grade an expired domain",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain"
+        ]
+      }
     }
-   },
-   "description": "Subscribe to daily digest matching criteria"
+  ],
+  "tiers": {
+    "free": {
+      "calls": 20
+    },
+    "radar": {
+      "price_eur": 29,
+      "calls": 1000
+    },
+    "desk": {
+      "price_eur": 99,
+      "calls": 5000
+    }
   }
- ],
- "tiers": {
-  "free": {
-   "calls": 20
-  },
-  "radar": {
-   "price_eur": 29,
-   "calls": 1000
-  },
-  "desk": {
-   "price_eur": 99,
-   "calls": 5000
-  }
- }
 }

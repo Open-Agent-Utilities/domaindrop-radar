@@ -17,6 +17,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+from math import ceil
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -161,7 +162,7 @@ async def meter_mw(request, call_next):
     kr = getattr(request.state, "dr_key", None)
     if kr is not None:
         incr(kr["key_hash"])
-        resp.headers["X-QuotaRemaining"] = str(max(0, remaining(kr["tier"], kr["key_hash"]) - 1))
+        resp.headers["X-QuotaRemaining"] = str(max(0, remaining(kr["tier"], kr["key_hash"])))
         resp.headers["X-DR-Tier"] = kr["tier"]
     return resp
 
@@ -227,6 +228,22 @@ def cdx_summary(domain):
 RESERVED_DOMAINS = {"example.com", "example.org", "example.net", "test.com", "localhost"}
 
 
+def store_ingested_drop(connection, domain, source, seen_at, tags):
+    cursor = connection.execute("""INSERT INTO drops(domain,source,first_seen,bl,rd,spam,dr_rank,
+        cdx_grade,years_span,niche_tags,available,last_checked)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(domain) DO UPDATE SET
+            source=excluded.source,first_seen=excluded.first_seen,bl=excluded.bl,rd=excluded.rd,
+            spam=excluded.spam,dr_rank=excluded.dr_rank,cdx_grade=excluded.cdx_grade,
+            years_span=excluded.years_span,niche_tags=excluded.niche_tags,
+            available=excluded.available,last_checked=excluded.last_checked
+        WHERE drops.source='report'""",
+        (domain, source, seen_at, 0, 0, -1, -1, "", "", tags, "available-free", seen_at))
+    if cursor.rowcount == 0:
+        cursor = connection.execute("UPDATE drops SET last_checked=? WHERE domain=?", (seen_at, domain))
+    return cursor.rowcount > 0
+
+
 def ingest_cycle(keywords):
     added = 0
     for kw in keywords:
@@ -237,12 +254,8 @@ def ingest_cycle(keywords):
             if dns_dead(d):
                 now = datetime.now(timezone.utc).isoformat(timespec="seconds")
                 with _LOCK, conn() as c:
-                    cur = c.execute("""INSERT INTO drops(domain,source,first_seen,bl,rd,spam,dr_rank,
-                        cdx_grade,years_span,niche_tags,available,last_checked)
-                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
-                        ON CONFLICT(domain) DO UPDATE SET last_checked=excluded.last_checked""",
-                        (d, f"ed:{kw}", now, 0,0,-1,-1,"","","[]","available-free",now))
-                    added += 1 if cur.rowcount > 0 else 0
+                    if store_ingested_drop(c, d, f"ed:{kw}", now, "[]"):
+                        added += 1
         time.sleep(2)
     return {"added": added, "keywords_scanned": len(keywords)}
 
@@ -280,7 +293,7 @@ def backfill_grades(batch: int = 12) -> int:
     _BACKFILL_STATE["running"] = True
     try:
         rows = conn().execute(
-            "SELECT domain FROM drops WHERE cdx_grade IS NULL OR cdx_grade='' ORDER BY first_seen LIMIT ?",
+            "SELECT domain FROM drops WHERE source IS NOT 'report' AND (cdx_grade IS NULL OR cdx_grade='') ORDER BY first_seen LIMIT ?",
             (batch,)).fetchall()
         done = 0
         for r in rows:
@@ -327,6 +340,35 @@ async def admin_grade_backfill(request: Request, batch: int = 25):
 @app.get("/health")
 def health(): return {"ok": True, "data": {"status": "up", "service": "DropRadar", "version": "1.0.0"}}
 
+_EMPTY_REFRESH_INTERVAL = 180
+_empty_refresh = None
+_next_empty_refresh = 0.0
+
+
+def finish_empty_refresh(future):
+    global _empty_refresh, _next_empty_refresh
+    _next_empty_refresh = time.monotonic() + _EMPTY_REFRESH_INTERVAL
+    _empty_refresh = None
+    if not future.cancelled():
+        try:
+            future.result()
+        except Exception as error:
+            print(f"[empty refresh] {type(error).__name__}", flush=True)
+
+
+def request_empty_refresh():
+    global _empty_refresh
+    if _empty_refresh is not None:
+        return "in_progress", _EMPTY_REFRESH_INTERVAL
+    wait = _next_empty_refresh - time.monotonic()
+    if wait > 0:
+        return "cooldown", ceil(wait)
+    keywords = ["health", "coffee", "water", "sleep", "nursing", "dna", "driving", "pension", "energy", "coin"]
+    _empty_refresh = asyncio.get_running_loop().run_in_executor(None, ingest_cycle, keywords)
+    _empty_refresh.add_done_callback(finish_empty_refresh)
+    return "in_progress", _EMPTY_REFRESH_INTERVAL
+
+
 @app.get("/v1/drops/today")
 async def drops_today(request: Request, limit: int = 20, authpair: tuple = Depends(auth_dep)):
     row, rem = authpair; request.state.dr_key = row
@@ -335,14 +377,15 @@ async def drops_today(request: Request, limit: int = 20, authpair: tuple = Depen
     with conn() as c:
         sql = ("SELECT DISTINCT domain,source,first_seen,bl,rd,spam,cdx_grade,years_span,niche_tags,available "
                "FROM drops WHERE strftime('%s', first_seen) >= strftime('%s','now','-1 day') "
+               "AND source IS NOT 'report' "
                "AND lower(domain) NOT IN (" + ",".join("?"*len(RESERVED_DOMAINS)) + ") "
                "AND (available IS NULL OR available='' OR available LIKE 'available%') "
                "ORDER BY first_seen DESC LIMIT ?")
         rows = c.execute(sql, (*RESERVED_DOMAINS, cap)).fetchall()
     if not rows:
-        asyncio.get_event_loop().run_in_executor(None, ingest_cycle,
-            ["health","coffee","water","sleep","nursing","dna","driving","pension","energy","coin"])
-        return ok({"drops": [], "note": "ingesting — retry in ~3 min"})
+        status, wait = request_empty_refresh()
+        return ok({"drops": [], "note": "No ingested drops available in the last day",
+                   "refresh_status": status, "retry_after_seconds": wait})
     ds = [dict(r) for r in rows]
     return ok({"drops": ds, "returned": len(ds), "requested": limit,
                "filtered": "reserved + taken excluded"})
@@ -352,7 +395,7 @@ async def drops_search(request: Request, niche: str = "", min_grade: str = "OK",
                        authpair: tuple = Depends(auth_dep)):
     row, rem = authpair; request.state.dr_key = row
     with conn() as c:
-        rows = c.execute("SELECT * FROM drops WHERE cdx_grade>=? ORDER BY first_seen DESC LIMIT ?",
+        rows = c.execute("SELECT * FROM drops WHERE source IS NOT 'report' AND cdx_grade>=? ORDER BY first_seen DESC LIMIT ?",
                          (min_grade, min(limit, 100))).fetchall()
     out = []
     for r in rows:
@@ -365,17 +408,7 @@ async def drops_search(request: Request, niche: str = "", min_grade: str = "OK",
 async def domain_report(request: Request, domain: str, deep: int = 0, authpair: tuple = Depends(auth_dep)):
     row, rem = authpair; request.state.dr_key = row
     deep = bool(deep) and row["tier"] != "free"
-    data = await asyncio.get_event_loop().run_in_executor(None, enrich, domain, deep)
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    with _LOCK, conn() as c:
-        c.execute("""INSERT INTO drops(domain,source,first_seen,bl,rd,spam,dr_rank,cdx_grade,years_span,niche_tags,available,last_checked)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
-            ON CONFLICT(domain) DO UPDATE SET cdx_grade=excluded.cdx_grade,years_span=excluded.years_span,
-                last_checked=excluded.last_checked,available=excluded.available""",
-            (domain, "report", now, data.get("backlinks", {}).get("rd", 0),
-             data.get("backlinks", {}).get("main_rd", 0), data.get("backlinks", {}).get("spam_score", -1),
-             -1, data["cdx"]["grade"], data["cdx"]["years_span"], ",".join(data["tags"]),
-             data["available"], now))
+    data = await asyncio.get_running_loop().run_in_executor(None, enrich, domain, deep)
     return ok(data)
 
 @app.post("/v1/watches")
@@ -511,12 +544,8 @@ async def ingest_push(request: Request):
             d = (item.get("domain") or "").lower()
             if not d: continue
             tags = ",".join(tag_domain(d))
-            cur = c.execute("""INSERT INTO drops(domain,source,first_seen,bl,rd,spam,dr_rank,
-                cdx_grade,years_span,niche_tags,available,last_checked)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
-                ON CONFLICT(domain) DO UPDATE SET last_checked=excluded.last_checked""",
-                (d, f"gha:{item.get('source_tag','')}", now, 0, 0, -1, -1, "", "", tags, "available-free", now))
-            added += 1 if cur.rowcount > 0 else 0
+            if store_ingested_drop(c, d, f"gha:{item.get('source_tag','')}", now, tags):
+                added += 1
     print(f"[ingest-push] +{added} new drops", flush=True)
     return ok({"added": added})
 
@@ -574,22 +603,13 @@ def home(): return (STATIC / "dropradar_home.html").read_text()
 def docs(): return (STATIC / "dropradar_docs.html").read_text()
 
 
-@app.get("/.well-known/mcp-manifest.json")
-def mcp_manifest():
-    return JSONResponse(content=json.loads((BASE_DIR / "sdks" / "mcp_manifest.json").read_text()))
 
 # ---- MCP streamable-HTTP transport (/mcp and /v1/mcp) ----
-import sys as _sys, ast
+import sys as _sys
 _sys.path.insert(0, "/home/hermes/apps/_shared")
-from mcp_transport import build_mcp_router, _proxy
-import urllib.request as _uq
+from mcp_transport import build_mcp_router, _proxy, format_tool_path
 
-def _mcp_selfkey():
-    req = _uq.Request("http://127.0.0.1:8802/keys/self-serve",
-        data=b'{"email":"mcp-proxy@internal"}', headers={"Content-Type":"application/json"}, method="POST")
-    return json.loads(_uq.urlopen(req, timeout=60).read())["data"]["api_key"]
 
-_MCP_PROXY_KEY = {"k": 'dr_hmSIxfPfGJeKi7i8gWhNR6Hhe3D2uTcx'}
 _MCP_PORT = 8802
 _MCP_NAME, _MCP_VER, _MCP_DESC = ('drop-radar', '1.1.0', 'Expired-domain intelligence: graded fresh drops with archive history.')
 
@@ -600,35 +620,23 @@ _MCP_TOOL_TABLE = [
      "schema": {'type': 'object', 'properties': {'domain': {'type': 'string'}}, 'required': ['domain']}, "body": None},
 ]
 
-def _mcp_handler(tool, args):
+def _mcp_handler(tool, args, caller_key):
     props = (tool.get("schema") or {}).get("properties", {})
     filled = {k: v for k, v in args.items()}
     for k, spec_ in props.items():
         if k not in filled and isinstance(spec_, dict) and "default" in spec_:
             filled[k] = spec_["default"]
-    class _D(dict):
-        def __missing__(self,k): return ""
-    A=_D(filled)
-    path = tool["path"].format_map(A)
-    token = _MCP_PROXY_KEY["k"]
-    payload = None
-    if tool["method"] == "POST" and tool["body"]:
-        payload = _smartparse({k: (v.format_map(_D(filled)) if isinstance(v, str) else v)
-                               for k, v in tool["body"].items()})
-    out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", path, token=token, payload=payload)
+    path = format_tool_path(tool["path"], filled)
+    out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", path, token=caller_key)
     return out.get("data", out) if isinstance(out, dict) else out
 
 _build_tools = [{"name": t["name"], "description": t["description"], "inputSchema": t["schema"],
-                 "handler": (lambda a, t=t: _mcp_handler(t, a))} for t in _MCP_TOOL_TABLE]
-app.include_router(build_mcp_router(_MCP_NAME, _MCP_VER, _MCP_DESC, _MCP_PORT, _build_tools))
+                 "caller_bound": True, "handler": (lambda arguments, caller_key, t=t: _mcp_handler(t, arguments, caller_key))} for t in _MCP_TOOL_TABLE]
+app.include_router(build_mcp_router(
+    _MCP_NAME, _MCP_VER, _MCP_DESC, _MCP_PORT, _build_tools,
+    manifest=json.loads((BASE_DIR / "sdks" / "mcp_manifest.json").read_text()),
+))
 
-def _smartparse(d):
-    out={}
-    for k,v in d.items():
-        if isinstance(v,str):
-            try: out[k]=ast.literal_eval(v)
-            except Exception: out[k]=v
-        else: out[k]=v
 
 # ---- ownership proof files (Grok/Glama, static per Atlas) ----
 _GLAMA_JSON = '{"$schema":"https://glama.ai/mcp/schemas/connector.json","claim":"glama_claim_Q6AAcY25nPulVnvCOiu3KagUTXl2RU4E"}'
