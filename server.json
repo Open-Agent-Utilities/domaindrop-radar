@@ -1,0 +1,34 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "org.consensus-protocol-v4/drop-radar",
+  "description": "Expired-domain MCP: freshly dropped names graded by archive history.",
+  "title": "DropRadar",
+  "repository": {
+    "url": "https://github.com/Open-Agent-Utilities/domaindrop-radar",
+    "source": "github"
+  },
+  "version": "1.1.1",
+  "websiteUrl": "https://consensus-protocol-v4.org",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://consensus-protocol-v4.org/mcp",
+      "headers": [
+        {
+          "description": "Your API key as a Bearer token. Initialize and tools/list work without it, but tool calls need it. Free key: POST https://consensus-protocol-v4.org/keys/self-serve with a JSON body like {\"email\":\"you@example.com\"}",
+          "isRequired": true,
+          "value": "Bearer {api_key}",
+          "isSecret": true,
+          "variables": {
+            "api_key": {
+              "description": "API key for consensus-protocol-v4.org. Free tier available, no card needed.",
+              "isRequired": true,
+              "isSecret": true
+            }
+          },
+          "name": "Authorization"
+        }
+      ]
+    }
+  ]
+}
