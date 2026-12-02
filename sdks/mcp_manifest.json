@@ -1,6 +1,6 @@
 {
   "name": "domaindrop-radar",
-  "description": "Recent ingested domain candidates and archive-based grading for a supplied domain.",
+  "description": "Expired-domain intelligence: graded fresh drops with archive history. Review a supplied domain shortlist.",
   "server": {
     "transport": "streamable-http",
     "base_url": "https://consensus-protocol-v4.org",
@@ -12,6 +12,162 @@
     "url": "https://consensus-protocol-v4.org/mcp"
   },
   "tools": [
+    {
+      "name": "drop_candidate_review",
+      "description": "Prioritize supplied domain candidates by recent RDAP evidence and optional DropRadar archive grade.",
+      "inputSchema": {
+        "$defs": {
+          "Archive": {
+            "properties": {
+              "grade": {
+                "enum": [
+                  "RICH",
+                  "OK",
+                  "THIN",
+                  "EMPTY",
+                  "UNKNOWN"
+                ],
+                "title": "Grade",
+                "type": "string"
+              }
+            },
+            "required": [
+              "grade"
+            ],
+            "title": "Archive",
+            "type": "object"
+          },
+          "Candidate": {
+            "additionalProperties": false,
+            "properties": {
+              "domain": {
+                "maxLength": 254,
+                "title": "Domain",
+                "type": "string"
+              },
+              "grade": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/GradeReceipt"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "registration": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Registration"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "required": [
+              "domain"
+            ],
+            "title": "Candidate",
+            "type": "object"
+          },
+          "GradeReceipt": {
+            "properties": {
+              "domain": {
+                "maxLength": 254,
+                "title": "Domain",
+                "type": "string"
+              },
+              "cdx": {
+                "$ref": "#/$defs/Archive"
+              }
+            },
+            "required": [
+              "domain",
+              "cdx"
+            ],
+            "title": "GradeReceipt",
+            "type": "object"
+          },
+          "Registration": {
+            "properties": {
+              "domain": {
+                "maxLength": 254,
+                "title": "Domain",
+                "type": "string"
+              },
+              "observed_at": {
+                "anyOf": [
+                  {
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Observed At"
+              },
+              "source": {
+                "maxLength": 24,
+                "title": "Source",
+                "type": "string"
+              },
+              "registration_status": {
+                "enum": [
+                  "registered",
+                  "not_found",
+                  "unknown"
+                ],
+                "title": "Registration Status",
+                "type": "string"
+              },
+              "status": {
+                "anyOf": [
+                  {
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Status"
+              }
+            },
+            "required": [
+              "domain",
+              "source",
+              "registration_status"
+            ],
+            "title": "Registration",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/$defs/Candidate"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Candidates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "candidates"
+        ],
+        "title": "Request",
+        "type": "object"
+      }
+    },
     {
       "name": "drop_recent",
       "description": "Recently dropped expired domains",

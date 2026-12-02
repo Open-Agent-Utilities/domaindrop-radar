@@ -611,9 +611,13 @@ from mcp_transport import build_mcp_router, _proxy, format_tool_path
 
 
 _MCP_PORT = 8802
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('drop-radar', '1.1.0', 'Expired-domain intelligence: graded fresh drops with archive history.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('drop-radar', '1.3.0', 'Expired-domain intelligence: graded fresh drops with archive history. Review a supplied domain shortlist.')
+
+from _shared_mirror import candidate_intake
 
 _MCP_TOOL_TABLE = [
+    {"name": "drop_candidate_review", "description": candidate_intake.DESCRIPTION, "method": "POST",
+     "path": "/v1/drops/candidate-review", "schema": candidate_intake.SCHEMA, "body": True},
     {"name": 'drop_recent', "description": 'Recently dropped expired domains', "method": 'GET', "path": '/v1/drops/today?limit={limit}',
      "schema": {'type': 'object', 'properties': {'limit': {'type': 'integer', 'default': 20}}}, "body": None},
     {"name": 'drop_grade', "description": 'Grade an expired domain', "method": 'GET', "path": '/v1/domain/{domain}/report',
@@ -627,7 +631,8 @@ def _mcp_handler(tool, args, caller_key):
         if k not in filled and isinstance(spec_, dict) and "default" in spec_:
             filled[k] = spec_["default"]
     path = format_tool_path(tool["path"], filled)
-    out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", path, token=caller_key)
+    out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", path, token=caller_key,
+                 payload=filled if tool["body"] else None)
     return out.get("data", out) if isinstance(out, dict) else out
 
 _build_tools = [{"name": t["name"], "description": t["description"], "inputSchema": t["schema"],
@@ -655,3 +660,13 @@ _sse.path.insert(0, "/home/hermes/apps/_shared")
 from seo import mount_seo_routes as _msr, audit_pages as _audp
 _SEO_INFO = _msr(app, 'dropradar')
 
+
+@app.post("/v1/drops/candidate-review", description=candidate_intake.DESCRIPTION)
+def drops_candidate_review(request: Request, body: candidate_intake.Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    try:
+        result = candidate_intake.review(body)
+    except ValueError as error:
+        raise HTTPException(400, detail=str(error)) from None
+    request.state.dr_key = row
+    return ok(result)
