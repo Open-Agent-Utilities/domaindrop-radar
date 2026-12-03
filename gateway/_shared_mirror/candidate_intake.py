@@ -1,15 +1,16 @@
-"""Prioritize caller-supplied domain evidence without performing a lookup."""
-import re
+"""Rank candidate domains using first-party registry observations."""
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-DESCRIPTION = "Prioritize supplied domain candidates by recent RDAP evidence and optional DropRadar archive grade."
+from . import registration_evidence
+
+DESCRIPTION = "Review up to ten domains using dated registry evidence and optional supplied archive grades. A registry miss requires a registrar check."
 FRESHNESS = timedelta(minutes=15)
-LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 GRADES = ("RICH", "OK", "THIN", "EMPTY", "UNKNOWN", None)
-DECISIONS = ("registrar_check", "recheck_rdap", "already_registered")
+DECISION_ORDER = {"registrar_check": 0, "recheck_rdap": 1, "recheck_whois": 1,
+                  "check_registry_or_registrar": 1, "already_registered": 2}
 
 
 class Archive(BaseModel):
@@ -44,20 +45,9 @@ class Request(BaseModel):
 SCHEMA = Request.model_json_schema(mode="validation")
 
 
-def _domain(value):
-    try:
-        name = value.strip().removesuffix(".").encode("idna").decode("ascii").lower()
-    except UnicodeError:
-        raise ValueError("Invalid candidate domain.") from None
-    labels = name.split(".")
-    if len(name) > 253 or len(labels) < 2 or not all(LABEL.fullmatch(label) for label in labels) or labels[-1].isdigit():
-        raise ValueError("Use an exact domain name.")
-    return name
-
-
 def _matches(value, candidate):
     try:
-        return _domain(value) == candidate
+        return registration_evidence.domain_name(value) == candidate
     except ValueError:
         return False
 
@@ -91,14 +81,23 @@ def _registration(domain, evidence, now):
     return "recheck_rdap", "rdap_registration_unknown", observed
 
 
-def review(body, *, now=None):
-    now = now or datetime.now(timezone.utc)
-    names = [_domain(candidate.domain) for candidate in body.candidates]
+def candidate_domains(body):
+    names = [registration_evidence.domain_name(candidate.domain) for candidate in body.candidates]
     if len(set(names)) != len(names):
         raise ValueError("Use distinct canonical candidate domains.")
+    return names
+
+
+def review(body, evidence, *, names=None, now=None):
+    now = now or datetime.now(timezone.utc)
+    names = candidate_domains(body) if names is None else names
     rows = []
+    uses_whois = False
     for domain, candidate in zip(names, body.candidates):
-        decision, reason, observed = _registration(domain, candidate.registration, now)
+        authoritative = evidence[domain]
+        observation = authoritative["registration_evidence"]
+        uses_whois |= observation["source"] == "NIC Chile WHOIS"
+        _, supplied_reason, supplied_at = _registration(domain, candidate.registration, now)
         grade = None
         if candidate.grade is None:
             grade_status = "missing"
@@ -106,10 +105,19 @@ def review(body, *, now=None):
             grade_status = "domain_mismatch"
         else:
             grade_status, grade = "supplied", candidate.grade.cdx.grade
-        rows.append({"domain": domain, "decision": decision, "reason": reason, "archive_grade": grade,
-                     "archive_grade_status": grade_status, "availability": "unverified",
-                     "rdap_observed_at": observed.isoformat() if observed else None})
-    rows.sort(key=lambda row: (DECISIONS.index(row["decision"]), GRADES.index(row["archive_grade"]), row["domain"]))
-    return {"receipt_version": 1, "reviewed_utc": now.isoformat(timespec="seconds"),
-            "provenance": "caller_supplied_receipts", "rank_by": ["decision", "archive_grade", "domain"],
-            "rdap_freshness_seconds": int(FRESHNESS.total_seconds()), "rows": rows}
+        rows.append({"domain": domain, "decision": authoritative["next_action"],
+                     "reason": observation["reason"],
+                     "archive_grade": grade, "archive_grade_status": grade_status,
+                     "availability": "unverified", "registration_status": authoritative["registration_status"],
+                     "purchase_availability": authoritative["purchase_availability"],
+                     "registration_evidence": observation,
+                     "rdap_observed_at": observation["observed_at"] if observation["source"] == "RDAP" else None,
+                     "caller_supplied_registration": {
+                         "reason": supplied_reason,
+                         "observed_at": supplied_at.isoformat() if supplied_at else None,
+                     } if candidate.registration is not None else None})
+    rows.sort(key=lambda row: (DECISION_ORDER[row["decision"]], GRADES.index(row["archive_grade"]), row["domain"]))
+    return {"receipt_version": 2, "reviewed_utc": now.isoformat(timespec="seconds"),
+            "provenance": ("registry_rdap_or_nic_chile_whois_and_optional_caller_context"
+                           if uses_whois else "registry_rdap_and_optional_caller_context"), "rank_by": ["decision", "archive_grade", "domain"],
+            "rdap_freshness_seconds": registration_evidence.FRESHNESS_SECONDS, "rows": rows}

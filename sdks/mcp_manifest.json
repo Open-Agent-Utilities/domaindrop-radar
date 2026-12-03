@@ -1,6 +1,6 @@
 {
   "name": "domaindrop-radar",
-  "description": "Expired-domain intelligence: graded fresh drops with archive history. Review a supplied domain shortlist.",
+  "description": "Dated domain discovery leads, registry deletion history, and caller-owned candidate shortlists.",
   "server": {
     "transport": "streamable-http",
     "base_url": "https://consensus-protocol-v4.org",
@@ -13,8 +13,303 @@
   },
   "tools": [
     {
+      "name": "drop_inventory_replay",
+      "description": "Resume daily .cl registry-deletion candidates across snapshots with one caller-owned cursor.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "pattern": "^v1:(20[0-9]{2}-[0-9]{2}-[0-9]{2}):(-|20[0-9]{2}-[0-9]{2}-[0-9]{2}):(end|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.cl):([0-9a-f]{32})$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The next_cursor returned to this key by an earlier call.",
+            "title": "Cursor"
+          },
+          "start_at_tail": {
+            "default": false,
+            "description": "On a first call, skip the latest snapshot and wait for the next one.",
+            "title": "Start At Tail",
+            "type": "boolean"
+          },
+          "tld": {
+            "const": "cl",
+            "default": "cl",
+            "title": "Tld",
+            "type": "string"
+          },
+          "limit": {
+            "default": 100,
+            "description": "Maximum names per page, including for free keys.",
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    {
+      "name": "drop_cl_deletions",
+      "description": "Read or replay a daily .cl registry-deletion snapshot. Look up one exact name for separately dated registration evidence.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "snapshot_day": {
+            "anyOf": [
+              {
+                "pattern": "^20[0-9]{2}-[0-9]{2}-[0-9]{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "UTC retrieval day to replay. Defaults to latest.",
+            "title": "Snapshot Day"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Continuation name. Supply its snapshot_day as well.",
+            "title": "After"
+          },
+          "domain": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "One exact .cl domain and a current registration check.",
+            "title": "Domain"
+          },
+          "limit": {
+            "default": 100,
+            "description": "Maximum names per page, including for free keys.",
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    {
+      "name": "drop_fr_deletion_history",
+      "description": "Read attributed .fr registry deletion history by month or look up one exact domain across all retained months.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "domain": {
+            "anyOf": [
+              {
+                "maxLength": 254,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Exact .fr name. Also check current registration.",
+            "title": "Domain"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "maxLength": 254,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Continue with the returned next_cursor.",
+            "title": "After"
+          },
+          "archive_month": {
+            "anyOf": [
+              {
+                "pattern": "^20[0-9]{2}-(?:0[1-9]|1[0-2])$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Replay a retained month in YYYY-MM format. Defaults to latest.",
+            "title": "Archive Month"
+          },
+          "all_months": {
+            "default": false,
+            "description": "Search all retained months for one exact domain.",
+            "title": "All Months",
+            "type": "boolean"
+          },
+          "limit": {
+            "default": 10,
+            "description": "Page size for a monthly list.",
+            "maximum": 50,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    {
+      "name": "drop_search",
+      "description": "Search sourced candidates by niche and archive grade. Continue with source.snapshot_id and next_cursor.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "niche": {
+            "type": "string",
+            "maxLength": 30,
+            "default": ""
+          },
+          "min_grade": {
+            "enum": [
+              "ANY",
+              "RICH",
+              "OK",
+              "THIN",
+              "EMPTY"
+            ],
+            "default": "ANY"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 10
+          },
+          "snapshot_id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9999999999
+          },
+          "after": {
+            "type": "string",
+            "maxLength": 254
+          }
+        }
+      }
+    },
+    {
+      "name": "drop_shortlist",
+      "description": "Save, resume or delete an owned shortlist. Resume includes NIC Chile registration evidence for exact .cl names and retained Afnic deletions for .fr.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "save",
+              "resume",
+              "delete"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "domains": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 254,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Domains"
+          },
+          "shortlist_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Shortlist Id"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "Request",
+        "type": "object"
+      }
+    },
+    {
+      "name": "drop_source_replay",
+      "description": "Replay a retained, dated DropRadar source snapshot by ID.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "snapshot_id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "snapshot_id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9999999999
+          },
+          "after": {
+            "type": "string",
+            "maxLength": 254,
+            "default": ""
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 10
+          }
+        }
+      }
+    },
+    {
       "name": "drop_candidate_review",
-      "description": "Prioritize supplied domain candidates by recent RDAP evidence and optional DropRadar archive grade.",
+      "description": "Review up to ten domains using dated registry evidence and optional supplied archive grades. A registry miss requires a registrar check.",
       "inputSchema": {
         "$defs": {
           "Archive": {
@@ -170,20 +465,22 @@
     },
     {
       "name": "drop_recent",
-      "description": "Recently dropped expired domains",
+      "description": "Recent sourced domain candidates with dated registry evidence",
       "inputSchema": {
         "type": "object",
         "properties": {
           "limit": {
             "type": "integer",
-            "default": 20
+            "default": 20,
+            "minimum": 1,
+            "maximum": 100
           }
         }
       }
     },
     {
       "name": "drop_grade",
-      "description": "Grade an expired domain",
+      "description": "Check registry evidence and archive history for one exact domain",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -194,6 +491,15 @@
         "required": [
           "domain"
         ]
+      }
+    },
+    {
+      "name": "drop_quota_status",
+      "description": "Read this key's monthly limit, remaining calls, and next UTC reset. Free to call even at zero balance.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
       }
     }
   ],

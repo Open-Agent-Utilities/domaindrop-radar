@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import closing
 import hashlib
+from http import client as http_client
 import json
 import os
 import re
@@ -21,6 +23,8 @@ from math import ceil
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import Response, HTMLResponse, JSONResponse, RedirectResponse, PlainTextResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel
@@ -28,9 +32,8 @@ from pydantic import BaseModel
 BASE_DIR = Path(__file__).resolve().parents[1]
 DB_PATH = os.environ.get("DR_DB_PATH", str(BASE_DIR / "data" / "dropradar.db"))
 ADMIN_USER = os.environ.get("DR_ADMIN_USER", "dradmin")
-ADMIN_PASS = os.environ.get("DR_ADMIN_PASS", "Dropradar-adm1n-2026")
+ADMIN_PASS = os.environ.get("DR_ADMIN_PASS", "")
 HDRS = {"User-Agent": "Mozilla/5.0 (compatible; DropRadarBot/1.0; +https://consensus-protocol-v4.org)"}
-EDNET_COOKIE_FILE = BASE_DIR / "data" / "ednet_cookie.txt"
 
 # ingest token — stable across restarts
 INGEST_TOKEN_FILE = BASE_DIR / "data" / "ingest_token.txt"
@@ -47,6 +50,7 @@ GOOD_TLDS = (".com", ".net", ".org", ".de", ".es", ".eu", ".mx", ".lt", ".nl", "
 NOT_ALLOWED = {"market-insight-global.com", "py-lib-repository.dev", "consensus-protocol-v4.org",
                "jackpotcity-bonus.net", "colonoscopyrisks.net", "express-coffee.com",
                "rusatom-energy.com", "air-sleep.com"}
+RESERVED_DOMAINS = {"example.com", "example.org", "example.net", "test.com", "localhost"}
 NICHE_TAGS = {
     "health": ["health", "clinic", "care", "med"],
     "coffee": ["coffee", "espresso", "cafe", "roast"],
@@ -70,8 +74,13 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "P
 
 # ---- branding ----
 import sys as _sb
-_sb.path.insert(0, "/home/hermes/apps/_shared")
+_RUNTIME = Path(__file__).resolve().parents[2] / "_shared"
+if not _RUNTIME.is_dir():
+    _RUNTIME = Path(__file__).resolve().parent / "_runtime"
+_sb.path.insert(0, str(_RUNTIME))
 from branding import mount_brand_routes
+import quota_admission, stripe_checkout
+from gateway_guard import require_admin
 mount_brand_routes(app, 'dropradar')
 
 # --------------------------- metering ------------------------------------
@@ -90,6 +99,9 @@ conn = _conn  # alias kept for backward compat
 
 conn = _conn  # compat alias (self-serve IP guard)
 
+from _shared_mirror import cl_deletions, cl_inventory, fr_deletion_history, registration_evidence, shortlist, zone_feed
+
+
 def migrate():
     with conn() as c:
         c.executescript("""
@@ -101,12 +113,25 @@ def migrate():
             bl INT DEFAULT 0, rd INT DEFAULT 0, spam INT DEFAULT -1, dr_rank INT DEFAULT -1,
             cdx_grade TEXT DEFAULT '', years_span TEXT DEFAULT '', niche_tags TEXT DEFAULT '',
             available TEXT DEFAULT 'unknown', last_checked TEXT);
+        CREATE TABLE IF NOT EXISTS drop_archive_evidence(domain TEXT PRIMARY KEY, payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS watches(id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT,
             criteria_json TEXT, created_utc TEXT, active INT DEFAULT 1);
         CREATE TABLE IF NOT EXISTS invoices(id INTEGER PRIMARY KEY AUTOINCREMENT, created_utc TEXT,
             source TEXT, external_id TEXT, tier TEXT, email TEXT, payload_json TEXT DEFAULT '{}');
         """)
+        zone_feed.migrate(c)
+        shortlist.migrate(c)
+        registration_evidence.migrate(c)
+        quota_admission.initialize(c)
+        stripe_checkout.initialize(c)
 migrate()
+_registration = registration_evidence.RegistrationEvidence(
+    conn, live_checks=os.environ.get("DR_REGISTRATION_OFFLINE") != "1",
+)
+
+from verified_free_keys import VerifiedFreeKeys
+_verified_keys = VerifiedFreeKeys(DB_PATH, "dr_", legacy_adoption_enabled=True)
+_verified_keys.initialize()
 
 def _h(x): return hashlib.sha256(x.encode()).hexdigest()
 def _month():
@@ -120,7 +145,8 @@ def issue_key(tier, label="", email=""):
     return raw
 
 def lookup_key(raw):
-    return conn().execute("SELECT key_hash,tier,active FROM api_keys WHERE key_hash=?", (_h(raw),)).fetchone()
+    return _verified_keys.lookup(raw)
+
 
 def usage(kh):
     r = conn().execute("SELECT calls FROM usage_month WHERE month=? AND key_hash=?", (_month(), kh)).fetchone()
@@ -143,28 +169,22 @@ def invoice_seen(ext):
     return conn().execute("SELECT 1 FROM invoices WHERE external_id=?", (ext,)).fetchone() is not None
 
 # --------------------------- auth ----------------------------------------
-async def auth_dep(authorization: str | None = Header(default=None)):
+async def auth_dep(request: Request, authorization: str | None = Header(default=None)):
     if not authorization or not authorization.lower().startswith("bearer "):
-        raise HTTPException(401, detail={"error": "missing_api_key",
-            "free_key": "POST /keys/self-serve with {email}"})
-    row = lookup_key(authorization.split(None, 1)[1].strip())
+        raise HTTPException(401, detail={"error": "missing_api_key", **_KEY_SIGNUP_HELP})
+    row = lookup_key(authorization.partition(" ")[2].strip())
     if row is None: raise HTTPException(401, detail={"error": "invalid_api_key"})
     if not row["active"]: raise HTTPException(403, detail={"error": "key_disabled"})
-    rem = remaining(row["tier"], row["key_hash"])
-    if rem <= 0:
+    hold = quota_admission.admit(conn, row["key_hash"], TIERS[row["tier"]]["monthly_quota"])
+    if hold is None:
         raise HTTPException(429, detail={"error": "quota_exceeded",
             "upgrade": "https://consensus-protocol-v4.org/#pricing"})
-    return row, rem
+    request.state.quota_hold = hold
+    return row, hold.prior_remaining
 
 @app.middleware("http")
 async def meter_mw(request, call_next):
-    resp = await call_next(request)
-    kr = getattr(request.state, "dr_key", None)
-    if kr is not None:
-        incr(kr["key_hash"])
-        resp.headers["X-QuotaRemaining"] = str(max(0, remaining(kr["tier"], kr["key_hash"])))
-        resp.headers["X-DR-Tier"] = kr["tier"]
-    return resp
+    return await quota_admission.metered(request, call_next, conn, "dr_key", tier_header="X-DR-Tier")
 
 def ok(data, **meta): return {"ok": True, "data": data, "meta": meta or {}}
 
@@ -183,86 +203,80 @@ def _selfserve_ip_guard(request, conn_):
                      ON CONFLICT(day,ip) DO UPDATE SET n=n+1""", (day, ip))
     conn_.commit()
 
-# --------------------------- ED.net (cookie-file based) -------------------
-def ed_cookie():
-    if EDNET_COOKIE_FILE.exists():
-        ck = EDNET_COOKIE_FILE.read_text().strip()
-        if ck and "ExpiredDomainssessid" in ck: return ck
-    return ""
-
-def ed_pull(keyword: str, fbl: int = 20, limit: int = 60):
-    ck = ed_cookie()
-    if not ck: return []
-    H = {"User-Agent": HDRS["User-Agent"], "Cookie": ck,
-         "Content-Type": "application/x-www-form-urlencoded",
-         "Referer": "https://member.expireddomains.net/domains/combinedexpired/"}
-    body = urllib.parse.urlencode({"fdomainand": keyword, "flimit": limit, "fbl": fbl, "o": 2}).encode()
-    try:
-        h = urllib.request.urlopen(urllib.request.Request(
-            "https://member.expireddomains.net/domains/combinedexpired/", data=body, headers=H), timeout=90).read().decode()
-        return re.findall(r'<td class="field_domain"><a href="/goto/[^"]+"[^>]*title="([^"]+)"', h)
-    except Exception as e:
-        print("[ednet] pull err:", repr(e)[:90], flush=True); return []
-
 def dns_dead(d):
     try: socket.getaddrinfo(d, 80); return False
     except Exception: return True
 
+GRADE_ORDER = ("RICH", "OK", "THIN", "EMPTY")
+ARCHIVE_FRESH_SECONDS = 7 * 86400
+
+
 def cdx_summary(domain):
-    url = (f"https://web.archive.org/cdx/search/cdx?url={domain}&matchType=domain&output=json"
-           "&fl=timestamp,statuscode&collapse=timestamp:6&limit=100")
-    for _ in range(2):
-        try:
-            j = json.loads(urllib.request.urlopen(urllib.request.Request(url, headers=HDRS), timeout=45).read())
-            yrs = sorted({r[0][:4] for r in j[1:]}) if len(j) > 1 else []
-            ok200 = sum(1 for r in j[1:] if r[1] == "200")
-            if len(yrs) >= 4 and ok200 >= 8: grade = "RICH"
-            elif ok200 >= 3 and yrs: grade = "OK"
-            elif ok200 >= 1: grade = "THIN"
-            else: grade = "EMPTY"
-            return {"grade": grade, "years_span": (f"{yrs[0]}-{yrs[-1]}" if yrs else ""), "ok200": ok200}
-        except Exception:
-            time.sleep(3)
-    return {"grade": "UNKNOWN", "years_span": "", "ok200": 0}
+    url = ("https://web.archive.org/cdx/search/cdx?" + urllib.parse.urlencode({
+        "url": domain, "matchType": "domain", "output": "json", "fl": "timestamp,statuscode",
+        "collapse": "timestamp:6", "limit": 100}))
+    timestamp = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+    result = {"observed_at": timestamp, "source_url": url, "coverage": "up_to_100_month_collapsed_rows"}
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=HDRS), timeout=5) as response:
+            payload = response.read(65_537)
+        if len(payload) > 65_536:
+            raise ValueError("Archive reply exceeded the limit")
+        rows = json.loads(payload)
+        if not isinstance(rows, list) or (rows and rows[0] != ["timestamp", "statuscode"]) or len(rows) > 101:
+            raise ValueError("Invalid archive reply")
+        years = set()
+        successful = 0
+        for row in rows[1:]:
+            if (not isinstance(row, list) or len(row) != 2 or not all(isinstance(value, str) for value in row)
+                    or not re.fullmatch(r"[0-9]{14}", row[0]) or not re.fullmatch(r"[0-9]{3}|-", row[1])):
+                raise ValueError("Invalid archive observation")
+            date = datetime.strptime(row[0], "%Y%m%d%H%M%S")
+            years.add(date.year)
+            successful += row[1]=="200"
+        if len(years) >= 4 and successful >= 8:
+            grade = "RICH"
+        elif successful >= 3:
+            grade = "OK"
+        elif successful:
+            grade = "THIN"
+        else:
+            grade = "EMPTY"
+        count = max(0,len(rows)-1)
+        return {**result, "grade": grade, "years_span": f"{min(years)}-{max(years)}" if years else "",
+                "ok200": successful, "capture_rows": count, "evidence_status": "observed" if count else "confirmed_empty",
+                "capped": count==100}
+    except (OSError, ValueError, TypeError, RecursionError, http_client.HTTPException):
+        return {**result, "grade": "UNKNOWN", "years_span": "", "ok200": None, "capture_rows": None,
+                "evidence_status": "unavailable", "capped": None}
 
-RESERVED_DOMAINS = {"example.com", "example.org", "example.net", "test.com", "localhost"}
+
+def archive_status(payload, *, now=None):
+    if not payload:
+        return {"grade": "UNKNOWN", "years_span": "", "capture_rows": None, "ok200": None,
+                "observed_at": None, "evidence_status": "not_sampled", "freshness": "unknown"}
+    report=json.loads(payload) if isinstance(payload,str) else payload
+    observed=datetime.fromisoformat(report["observed_at"])
+    now=now or datetime.now(timezone.utc)
+    age=(now-observed).total_seconds()
+    return {**report, "freshness":"fresh" if 0<=age<=ARCHIVE_FRESH_SECONDS else "stale"}
 
 
-def store_ingested_drop(connection, domain, source, seen_at, tags):
-    cursor = connection.execute("""INSERT INTO drops(domain,source,first_seen,bl,rd,spam,dr_rank,
-        cdx_grade,years_span,niche_tags,available,last_checked)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
-        ON CONFLICT(domain) DO UPDATE SET
-            source=excluded.source,first_seen=excluded.first_seen,bl=excluded.bl,rd=excluded.rd,
-            spam=excluded.spam,dr_rank=excluded.dr_rank,cdx_grade=excluded.cdx_grade,
-            years_span=excluded.years_span,niche_tags=excluded.niche_tags,
-            available=excluded.available,last_checked=excluded.last_checked
-        WHERE drops.source='report'""",
-        (domain, source, seen_at, 0, 0, -1, -1, "", "", tags, "available-free", seen_at))
-    if cursor.rowcount == 0:
-        cursor = connection.execute("UPDATE drops SET last_checked=? WHERE domain=?", (seen_at, domain))
-    return cursor.rowcount > 0
+def store_archive(domain):
+    report=cdx_summary(domain)
+    with closing(conn()) as db, db:
+        db.execute("""INSERT INTO drop_archive_evidence VALUES(?,?)
+                      ON CONFLICT(domain) DO UPDATE SET payload=excluded.payload
+                      WHERE json_extract(excluded.payload,'$.observed_at')>json_extract(payload,'$.observed_at')""",
+                   (domain,json.dumps(report)))
+        saved=db.execute("SELECT payload FROM drop_archive_evidence WHERE domain=?",(domain,)).fetchone()[0]
+    return archive_status(saved)
 
-
-def ingest_cycle(keywords):
-    added = 0
-    for kw in keywords:
-        for d in ed_pull(kw):
-            lab = d.lower().split(".")[0]
-            if JUNK_RE.search(d) or len(lab) > 22 or not d.lower().endswith(GOOD_TLDS): continue
-            if d in NOT_ALLOWED: continue
-            if dns_dead(d):
-                now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-                with _LOCK, conn() as c:
-                    if store_ingested_drop(c, d, f"ed:{kw}", now, "[]"):
-                        added += 1
-        time.sleep(2)
-    return {"added": added, "keywords_scanned": len(keywords)}
 
 def enrich(domain: str, deep: bool = False):
     out = {"domain": domain, "dns_dead": dns_dead(domain), "tags": tag_domain(domain)}
-    out["cdx"] = cdx_summary(domain)
-    out["available"] = "taken" if not out["dns_dead"] else "available-free"
+    out.update(_registration.collect((domain,), lookup_limit=1, include_cl=True)[domain])
+    out["cdx"] = store_archive(domain)
     if deep:
         try:
             env = dict(l.split("=", 1) for l in (Path.home()/".hermes/credentials/dataforseo.env").read_text().splitlines() if "=" in l and not l.startswith("#"))
@@ -284,129 +298,275 @@ def enrich(domain: str, deep: bool = False):
 
 # --------------------------- endpoints -----------------------------------
 
-_BACKFILL_STATE = {"running": False}
-
-def backfill_grades(batch: int = 12) -> int:
-    """Fill cdx_grade/years_span for ingested drops that were stored bare. Rate-polite (CDX sleep)."""
-    if _BACKFILL_STATE["running"]:
-        return -1
-    _BACKFILL_STATE["running"] = True
-    try:
-        rows = conn().execute(
-            "SELECT domain FROM drops WHERE source IS NOT 'report' AND (cdx_grade IS NULL OR cdx_grade='') ORDER BY first_seen LIMIT ?",
-            (batch,)).fetchall()
-        done = 0
-        for r in rows:
-            dom = r["domain"]
-            cs = cdx_summary(dom)
-            dd = dns_dead(dom)
-            avail = "taken" if not dd else "available-free"
-            with _LOCK, conn() as c:
-                c.execute("UPDATE drops SET cdx_grade=?, years_span=?, available=?, last_checked=datetime('now') WHERE domain=?",
-                          (cs["grade"], cs["years_span"], avail, dom))
-            done += 1
-            time.sleep(2)  # web.archive.org politeness
-        return done
-    finally:
-        _BACKFILL_STATE["running"] = False
-
-def _backfill_daemon():
-    def loop():
-        while True:
-            try:
-                backfill_grades(batch=12)
-            except Exception as exc:
-                print(f"[backfill] err {exc}", flush=True)
-            time.sleep(300)
-    import threading as _th
-    t = _th.Thread(target=loop, daemon=True)
-    t.start()
-
-_backfill_daemon()
-
-
 @app.post("/admin/grade_backfill", include_in_schema=False)
-async def admin_grade_backfill(request: Request, batch: int = 25):
-    # token-guard via ingest token
+async def admin_grade_backfill(request: Request, batch: int = 12):
     body = await request.json() if request.headers.get("content-type","").startswith("application/json") else {}
-    tok = (body or {}).get("token") or request.query_params.get("token","")
-    if tok != _INGEST_TOKEN:
-        raise HTTPException(403, detail={"error": "bad_token"})
-    done = await asyncio.get_event_loop().run_in_executor(None, backfill_grades, min(int(batch), 50))
-    pending = conn().execute("SELECT COUNT(*) c FROM drops WHERE cdx_grade IS NULL OR cdx_grade=''").fetchone()["c"]
-    return ok({"graded_now": done, "pending": pending})
+    token = (body or {}).get("token") or request.query_params.get("token","")
+    if not _INGEST_TOKEN or token != _INGEST_TOKEN:
+        raise HTTPException(403, detail={"error":"bad_token"})
+    with closing(conn()) as db:
+        rows=db.execute("""SELECT z.domain FROM drop_zone_rows z
+            WHERE z.source_epoch=(SELECT MAX(source_epoch) FROM drop_zone_snapshots)
+            AND NOT EXISTS (SELECT 1 FROM drop_archive_evidence a WHERE a.domain=z.domain
+              AND strftime('%s',json_extract(a.payload,'$.observed_at')) >= strftime('%s','now',
+                CASE json_extract(a.payload,'$.evidence_status') WHEN 'unavailable' THEN '-15 minutes' ELSE '-7 days' END))
+            ORDER BY z.domain LIMIT ?""",(max(0,min(batch,12)),)).fetchall()
+    for row in rows:
+        await asyncio.to_thread(store_archive,row["domain"])
+    return ok({"graded_now":len(rows)})
 
 
 @app.get("/health")
 def health(): return {"ok": True, "data": {"status": "up", "service": "DropRadar", "version": "1.0.0"}}
 
-_EMPTY_REFRESH_INTERVAL = 180
-_empty_refresh = None
-_next_empty_refresh = 0.0
+_feed_budget = zone_feed.ReadBudget()
+_ZONE_FEED_ENABLED = os.getenv("DR_EE_ZONE_FEED") == "1"
 
 
-def finish_empty_refresh(future):
-    global _empty_refresh, _next_empty_refresh
-    _next_empty_refresh = time.monotonic() + _EMPTY_REFRESH_INTERVAL
-    _empty_refresh = None
+def refresh_done(future):
     if not future.cancelled():
+        error=future.exception()
+        if error is not None:
+            print(f"[zone refresh] {type(error).__name__}",flush=True)
+
+
+def claim_zone_refresh():
+    import fcntl
+
+    if not _ZONE_FEED_ENABLED:
+        return "source_unconfigured",None,None,None
+    lock=open(DB_PATH+".zone-feed.lock","a")
+    try:
         try:
-            future.result()
-        except Exception as error:
-            print(f"[empty refresh] {type(error).__name__}", flush=True)
+            fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return "in_progress",zone_feed.MAX_WORK,None,None
+        status,wait,lease=zone_feed.reserve(conn,True)
+        if lease is not None:
+            owned_lock,lock=lock,None
+            return status,wait,lease,owned_lock
+        return status,wait,None,None
+    finally:
+        if lock is not None:
+            lock.close()
 
 
-def request_empty_refresh():
-    global _empty_refresh
-    if _empty_refresh is not None:
-        return "in_progress", _EMPTY_REFRESH_INTERVAL
-    wait = _next_empty_refresh - time.monotonic()
-    if wait > 0:
-        return "cooldown", ceil(wait)
-    keywords = ["health", "coffee", "water", "sleep", "nursing", "dna", "driving", "pension", "energy", "coin"]
-    _empty_refresh = asyncio.get_running_loop().run_in_executor(None, ingest_cycle, keywords)
-    _empty_refresh.add_done_callback(finish_empty_refresh)
-    return "in_progress", _EMPTY_REFRESH_INTERVAL
+def refresh_zone(lease, lock):
+    with lock:
+        names=zone_feed.refresh(conn,lease,tag_domain)
+    for name in sorted(names or (),key=lambda value:(not bool(tag_domain(value)),value))[:5]:
+        store_archive(name)
+        time.sleep(2)
+
+
+async def request_empty_refresh():
+    status,wait,lease,lock=await asyncio.to_thread(claim_zone_refresh)
+    if lease is not None:
+        worker=asyncio.get_running_loop().run_in_executor(None,refresh_zone,lease,lock)
+        worker.add_done_callback(refresh_done)
+    return status,wait
+
+
+def inventory_page(snapshot_id, niche="", min_grade="ANY", limit=20, after=""):
+    with closing(conn()) as db, db:
+        db.execute("BEGIN")
+        source=zone_feed.snapshot(db,snapshot_id)
+        if source is None:
+            return None,[],None
+        rows=db.execute("""SELECT z.domain,z.niche_tags,a.payload FROM drop_zone_rows z
+           LEFT JOIN drop_archive_evidence a ON a.domain=z.domain WHERE z.source_epoch=? AND z.domain>?
+           AND (?='' OR instr(',' || z.niche_tags || ',', ',' || ? || ',')>0)
+           ORDER BY z.domain""",(source["source_epoch"],after,niche,niche)).fetchall()
+    selected=[]
+    for row in rows:
+        if row["domain"] in RESERVED_DOMAINS or row["domain"] in NOT_ALLOWED:
+            continue
+        cdx=archive_status(row["payload"])
+        if min_grade != "ANY" and (cdx["grade"] not in GRADE_ORDER or cdx["freshness"]!="fresh"
+                or GRADE_ORDER.index(cdx["grade"])>GRADE_ORDER.index(min_grade)):
+            continue
+        selected.append({"domain":row["domain"],"niche_tags":row["niche_tags"],"cdx_grade":cdx["grade"],
+                         "years_span":cdx["years_span"],"cdx":cdx,
+                         "bl":None,"rd":None,"spam":None,"dr_rank":None,"last_checked":cdx["observed_at"],
+                         "source":zone_feed.ATTRIBUTION["source"],"first_seen":zone_feed.stamp(source["source_epoch"]),
+                         "source_observed_at":zone_feed.stamp(source["source_epoch"])})
+        if len(selected)>limit:
+            break
+    cursor=selected[limit-1]["domain"] if len(selected)>limit else None
+    selected=selected[:limit]
+    evidence=_registration.collect([item["domain"] for item in selected])
+    return zone_feed.describe(source),[{**item,**evidence[item["domain"]]} for item in selected],cursor
+
+
+def limit_error(maximum):
+    return {"error": "limit_out_of_range", "minimum": 1, "maximum": maximum}
+
+
+@app.exception_handler(RequestValidationError)
+async def drops_validation_error(request, error):
+    path = request.url.path
+    maxima = {
+        "/v1/drops/cl-deletions": ("body", cl_deletions.PAGE_SIZE), "/v1/drops/replay": ("body", cl_deletions.PAGE_SIZE),
+        "/v1/drops/fr-deletion-history": ("body", 50), "/v1/drops/today": ("query", 100), "/v1/drops/search": ("query", 100),
+    }
+    if path in maxima:
+        location, maximum = maxima[path]
+        if any(item["loc"] == (location, "limit") for item in error.errors()):
+            return JSONResponse({"detail": limit_error(maximum)}, status_code=422)
+    return await request_validation_exception_handler(request, error)
+
+
+def empty_feed_status(source, refresh_status):
+    if source and source["freshness"] == "stale":
+        return "stale"
+    return "refresh_pending" if refresh_status == "in_progress" else "unavailable"
+
+
+def source_page_after(snapshot_id, after):
+    if snapshot_id is not None and not 1 <= snapshot_id <= 9_999_999_999:
+        raise HTTPException(400, detail="Use a positive source snapshot ID.")
+    if after:
+        try:
+            after = registration_evidence.domain_name(after)
+            if snapshot_id is None or after.count(".") != 1 or not after.endswith(".ee"):
+                raise ValueError
+        except ValueError:
+            raise HTTPException(400, detail="Use a snapshot ID and its continuation name.") from None
+    return after
 
 
 @app.get("/v1/drops/today")
-async def drops_today(request: Request, limit: int = 20, authpair: tuple = Depends(auth_dep)):
-    row, rem = authpair; request.state.dr_key = row
-    limit = max(1, min(int(limit), 100))
-    cap = min(limit, 10) if row["tier"] == "free" else limit
-    with conn() as c:
-        sql = ("SELECT DISTINCT domain,source,first_seen,bl,rd,spam,cdx_grade,years_span,niche_tags,available "
-               "FROM drops WHERE strftime('%s', first_seen) >= strftime('%s','now','-1 day') "
-               "AND source IS NOT 'report' "
-               "AND lower(domain) NOT IN (" + ",".join("?"*len(RESERVED_DOMAINS)) + ") "
-               "AND (available IS NULL OR available='' OR available LIKE 'available%') "
-               "ORDER BY first_seen DESC LIMIT ?")
-        rows = c.execute(sql, (*RESERVED_DOMAINS, cap)).fetchall()
-    if not rows:
-        status, wait = request_empty_refresh()
-        return ok({"drops": [], "note": "No ingested drops available in the last day",
-                   "refresh_status": status, "retry_after_seconds": wait})
-    ds = [dict(r) for r in rows]
-    return ok({"drops": ds, "returned": len(ds), "requested": limit,
-               "filtered": "reserved + taken excluded"})
+async def drops_today(request: Request, limit: int = 20, snapshot_id: int | None = None,
+                      after: str = "", authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    if not _feed_budget.spend(row["key_hash"]):
+        raise HTTPException(429, detail="Too many feed reads. Retry in a minute.", headers={"Retry-After":"60"})
+    if not 1 <= limit <= 100:
+        raise HTTPException(422, detail=limit_error(100))
+    limit=min(limit,10 if row["tier"]=="free" else 100)
+    after = source_page_after(snapshot_id, after)
+    source,items,cursor=await asyncio.to_thread(inventory_page,snapshot_id,"","ANY",limit,after)
+    if snapshot_id is not None:
+        if source is None:
+            raise HTTPException(404,detail="Source snapshot not found.")
+        if items:
+            request.state.dr_key=row
+        return ok({"drops":items,"returned":len(items),"requested":limit,"source":source,"next_cursor":cursor,"status":"replayed"})
+    if source and source["freshness"]=="fresh":
+        if items:
+            request.state.dr_key=row
+        return ok({"drops":items,"returned":len(items),"requested":limit,"source":source,"next_cursor":cursor,"status":"observed" if items else "sampled_empty" if source["source_count"] == 0 else "no_matches"})
+    status,wait=await request_empty_refresh()
+    return ok({"drops":[],"returned":0,"source":source,"status":empty_feed_status(source,status),
+               "refresh_status":status,"retry_after_seconds":wait})
+
+
+@app.post("/v1/drops/replay", description=cl_inventory.DESCRIPTION)
+async def cl_inventory_page(request: Request, body: cl_inventory.Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    if not _feed_budget.spend(row["key_hash"]):
+        raise HTTPException(429, detail="Too many feed reads. Retry in a minute.", headers={"Retry-After": "60"})
+    try:
+        result = await asyncio.to_thread(cl_inventory.page, BASE_DIR / "data", body, row["key_hash"],
+                                         _INGEST_TOKEN.encode(), cl_deletions.PAGE_SIZE)
+    except ValueError as error:
+        raise HTTPException(400, detail={"error": "invalid_inventory_cursor", "message": str(error)}) from None
+    if result["items"]:
+        request.state.dr_key = row
+    return ok(result)
+
+
+@app.post("/v1/drops/cl-deletions", description=cl_deletions.DESCRIPTION)
+async def cl_deletion_page(request: Request, body: cl_deletions.Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    if not _feed_budget.spend(row["key_hash"]):
+        raise HTTPException(429, detail="Too many feed reads. Retry in a minute.", headers={"Retry-After": "60"})
+    try:
+        result, exact = await asyncio.to_thread(cl_deletions.page, BASE_DIR / "data", body, body.limit)
+    except cl_deletions.SnapshotNotFound as error:
+        raise HTTPException(404, detail={"error": "snapshot_not_found"}) from error
+    except ValueError as error:
+        raise HTTPException(400, detail=str(error)) from None
+    registration = None
+    if exact:
+        evidence = (await asyncio.to_thread(_registration.collect, [exact], include_cl=True))[exact]
+        observation = evidence["registration_evidence"]
+        registration = {"status": evidence["registration_status"], "reason": observation["reason"],
+                        "checked_at": observation["observed_at"], "source": observation["source"],
+                        "source_url": observation["source_url"], "freshness": observation["freshness"],
+                        "purchase_availability": evidence["purchase_availability"]}
+        result["current_registration"] = registration
+    if result["items"] or (registration and registration["status"] != "unknown"):
+        request.state.dr_key = row
+    return ok(result)
+
+
+@app.post("/v1/drops/fr-deletion-history", description=fr_deletion_history.DESCRIPTION)
+async def fr_deletions(request: Request, body: fr_deletion_history.Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    if not _feed_budget.spend(row["key_hash"]):
+        raise HTTPException(429, detail="Too many feed reads. Retry in a minute.", headers={"Retry-After": "60"})
+    limit = min(body.limit, 10 if row["tier"] == "free" else 50)
+    try:
+        history, exact = await asyncio.to_thread(fr_deletion_history.page, BASE_DIR / "data", body, limit)
+    except fr_deletion_history.UnknownArchive as error:
+        raise HTTPException(404, detail={"error": "archive_month_unavailable"}) from error
+    except ValueError as error:
+        raise HTTPException(400, detail=str(error)) from None
+    if history is None:
+        raise HTTPException(503, detail={"error": "history_unavailable"})
+    if exact:
+        evidence = (await asyncio.to_thread(_registration.collect, [exact]))[exact]
+        history["current_registration"] = {
+            "status": evidence["registration_status"],
+            "checked_at": evidence["registration_evidence"]["observed_at"],
+            "reason": evidence["registration_evidence"]["reason"],
+            "freshness": evidence["registration_evidence"]["freshness"],
+            "purchase_availability": evidence["purchase_availability"],
+        }
+    if exact or history["items"]:
+        request.state.dr_key = row
+    return ok(history)
+
 
 @app.get("/v1/drops/search")
 async def drops_search(request: Request, niche: str = "", min_grade: str = "OK", limit: int = 30,
+                       snapshot_id: int | None = None, after: str = "",
                        authpair: tuple = Depends(auth_dep)):
-    row, rem = authpair; request.state.dr_key = row
-    with conn() as c:
-        rows = c.execute("SELECT * FROM drops WHERE source IS NOT 'report' AND cdx_grade>=? ORDER BY first_seen DESC LIMIT ?",
-                         (min_grade, min(limit, 100))).fetchall()
-    out = []
-    for r in rows:
-        tags = (r["niche_tags"] or "").split(",")
-        if niche and niche.lower() not in tags: continue
-        out.append(dict(r))
-    return ok({"matches": out, "count": len(out)})
+    row,_=authpair
+    if not _feed_budget.spend(row["key_hash"]):
+        raise HTTPException(429, detail="Too many feed reads. Retry in a minute.", headers={"Retry-After":"60"})
+    niche,min_grade=niche.strip().lower(),min_grade.upper()
+    if len(niche)>30 or min_grade not in (*GRADE_ORDER,"ANY"):
+        raise HTTPException(400,detail="Use a niche up to 30 characters and a supported grade.")
+    if not 1 <= limit <= 100:
+        raise HTTPException(422, detail=limit_error(100))
+    after = source_page_after(snapshot_id, after)
+    limit=min(limit,10 if row["tier"]=="free" else 100)
+    source, items, cursor = await asyncio.to_thread(inventory_page, snapshot_id, niche, min_grade, limit, after)
+    if snapshot_id is not None and source is None:
+        raise HTTPException(404, detail="Source snapshot not found.")
+    if snapshot_id is None and (source is None or source["freshness"] != "fresh"):
+        status,wait=await request_empty_refresh()
+        return ok({"matches":[],"count":0,"source":source,"status":empty_feed_status(source,status),
+                   "next_cursor":None,"has_more":False,
+                   "refresh_status":status,"retry_after_seconds":wait})
+    if items:
+        request.state.dr_key=row
+    status = ("replayed" if snapshot_id is not None else "observed" if items
+              else "sampled_empty" if source["source_count"] == 0 else "no_matches")
+    return ok({"matches": items, "count": len(items), "source": source, "grade_order": GRADE_ORDER,
+               "next_cursor": cursor, "has_more": cursor is not None, "status": status})
+
 
 @app.get("/v1/domain/{domain}/report")
 async def domain_report(request: Request, domain: str, deep: int = 0, authpair: tuple = Depends(auth_dep)):
-    row, rem = authpair; request.state.dr_key = row
+    row, rem = authpair
+    try:
+        domain = registration_evidence.domain_name(domain)
+    except ValueError as error:
+        raise HTTPException(400, detail=str(error)) from None
+    request.state.dr_key = row
     deep = bool(deep) and row["tier"] != "free"
     data = await asyncio.get_running_loop().run_in_executor(None, enrich, domain, deep)
     return ok(data)
@@ -422,18 +582,8 @@ async def add_watch(request: Request, authpair: tuple = Depends(auth_dep)):
                   (email, json.dumps(body.get("criteria", {})), datetime.now(timezone.utc).isoformat(timespec="seconds")))
     return ok({"watch_added": True, "email": email})
 
-@app.post("/keys/self-serve")
-async def self_serve(request: Request):
-    _selfserve_ip_guard(request, conn() if callable(conn) else conn)
-    try: body = await request.json()
-    except Exception: body = {}
-    email = (body.get("email") or "").strip().lower()
-    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
-        raise HTTPException(400, detail={"error": "invalid_email"})
-    key = issue_key(tier="free", label=f"self-serve:{email}", email=email)
-    record_inv(source="comp", ext=f"free:{email}", tier="free", email=email, payload={})
-    return {"ok": True, "data": {"api_key": key, "tier": "free",
-        "quota": TIERS["free"]["monthly_quota"], "docs": "https://consensus-protocol-v4.org/docs"}}
+from verified_signup_routes import signup_router
+app.include_router(signup_router(_verified_keys, "dropradar"))
 
 @app.post("/checkout/{tier}")
 async def checkout(tier: str):
@@ -448,6 +598,7 @@ async def checkout(tier: str):
         "success_url": "https://consensus-protocol-v4.org/thanks?session_id={CHECKOUT_SESSION_ID}",
         "cancel_url": "https://consensus-protocol-v4.org/#pricing",
         "client_reference_id": tier,
+        "metadata[oa_product]": "dropradar",
         "line_items[0][quantity]": "1",
         "line_items[0][price_data][currency]": "eur",
         "line_items[0][price_data][unit_amount]": str(amt*100),
@@ -466,88 +617,41 @@ async def pay_redirect(tier: str):
     j = await checkout(tier)
     return RedirectResponse(j["data"]["checkout_url"], status_code=303)
 
+_CHECKOUT_AMOUNTS = {tier: euros * 100 for tier, euros in TIER_PRICES_EUR.items()}
+
 @app.get("/thanks", response_class=HTMLResponse)
-async def thanks(request: Request, session_id: str = ""):
-    sk = os.environ.get("STRIPE_SECRET_KEY", "")
-    if session_id and sk:
-        import httpx as _hx
-        async with _hx.AsyncClient(timeout=30) as cli:
-            r = await cli.get(f"https://api.stripe.com/v1/checkout/sessions/{session_id}",
-                              headers={"Authorization": f"Bearer {sk}"})
-        if r.status_code == 200:
-            sess = r.json()
-            if sess.get("payment_status") == "paid":
-                email = (sess.get("customer_details") or {}).get("email", "")
-                tier = sess.get("client_reference_id", "radar")
-                key = issue_key(tier=tier, label=f"stripe:{sess['id']}", email=email)
-                record_inv(source="stripe", ext=sess["id"], tier=tier, email=email, payload={**sess, "_issued_key": key})
-                import html as _h
-                return (f"<h2>You're in! 🎉</h2><p>Tier: <b>{_h.escape(tier)}</b></p>"
-                        f"<p>Your API key:</p><pre style='font-size:18px'>{_h.escape(key)}</pre>"
-                        f"<p>Docs: <a href='/docs'>consensus-protocol-v4.org/docs</a></p>")
-    return "<h2>Thanks!</h2><p>Key delivery in progress. Email support@consensus-protocol-v4.org if nothing in 10 min.</p>"
+async def thanks(session_id: str = ""):
+    return await stripe_checkout.thank_you(conn, "dropradar", _CHECKOUT_AMOUNTS, "dr_",
+        "email", session_id, os.environ.get("STRIPE_SECRET_KEY", ""),
+        '<p>If you already saved your key, keep using it. Contact support@market-insight-global.com for order assistance.</p>')
 
 @app.post("/webhooks/stripe")
 async def stripe_webhook(request: Request):
-    import hashlib, hmac as _hm
-    payload = await request.body()
-    sig = request.headers.get("Stripe-Signature", "")
-    secret = os.environ.get("DR_STRIPE_WEBHOOK_SECRET", "")
-    if secret and sig:
-        parts = dict(p.split("=", 1) for p in sig.split(",") if "=" in p)
-        calc = _hm.new(secret.encode(), f"{parts.get('t','')}.".encode() + payload, hashlib.sha256).hexdigest()
-        if not _hm.compare_digest(calc, parts.get("v1", "")):
-            return JSONResponse(status_code=400, content={"ok": False, "error": "bad_signature"})
-    try: ev = json.loads(payload)
-    except Exception: return JSONResponse(status_code=400, content={"ok": False, "error": "bad_json"})
-    et = ev.get("type", ""); ob = (ev.get("data") or {}).get("object") or {}
-    if et == "checkout.session.completed" and ob.get("payment_status") == "paid":
-        ext = ob.get("id", "")
-        if invoice_seen(ext): return {"ok": True, "data": {"duplicate": True}}
-        email = (ob.get("customer_details") or {}).get("email", "")
-        tier = ob.get("client_reference_id", "radar")
-        key = issue_key(tier=tier, label=f"stripe:{ext}", email=email)
-        record_inv(source="stripe", ext=ext, tier=tier, email=email, payload={**ob, "_issued_key": key})
-        print(f"[billing] DropRadar PAID {tier} by {email}", flush=True)
-    return {"ok": True, "data": {"ignored": et}}
+    event = await stripe_checkout.read_event(request, os.environ.get("DR_STRIPE_WEBHOOK_SECRET", ""))
+    return await asyncio.to_thread(stripe_checkout.webhook_reply, event, conn, "dropradar", _CHECKOUT_AMOUNTS)
 
 @app.get("/admin/stats", include_in_schema=False)
 async def admin_stats(creds: HTTPBasicCredentials | None = Depends(HTTPBasic(auto_error=False))):
-    if creds is None or not (creds.username == ADMIN_USER and creds.password == ADMIN_PASS):
-        raise HTTPException(401, detail={"error": "admin_auth_required"}, headers={"WWW-Authenticate": "Basic realm=dr-admin"})
+    require_admin(creds, ADMIN_USER, ADMIN_PASS)
     with conn() as c:
         return ok({"drops_indexed": c.execute("SELECT COUNT(*) c FROM drops").fetchone()["c"],
                    "rich_graded": c.execute("SELECT COUNT(*) c FROM drops WHERE cdx_grade='RICH'").fetchone()["c"],
-                   "available_now": c.execute("SELECT COUNT(*) c FROM drops WHERE available='available-free'").fetchone()["c"],
+                   "available_now": None, "purchase_availability": "unverified",
                    "paid": c.execute("SELECT COUNT(*) c FROM invoices WHERE source='stripe'").fetchone()["c"],
                    "active_keys": c.execute("SELECT COUNT(*) c FROM api_keys WHERE active=1").fetchone()["c"]})
 
 @app.post("/admin/ingest", include_in_schema=False)
 async def admin_ingest(request: Request, keywords: str = "health,coffee,water,sleep,nursing,dna,driving,pension,energy,coin",
                        creds: HTTPBasicCredentials | None = Depends(HTTPBasic(auto_error=False))):
-    if creds is None or not (creds.username == ADMIN_USER and creds.password == ADMIN_PASS):
-        raise HTTPException(401, detail={"error": "admin_auth_required"}, headers={"WWW-Authenticate": "Basic realm=dr-admin"})
-    kws = [k.strip() for k in keywords.split(",") if k.strip()]
-    asyncio.get_event_loop().run_in_executor(None, ingest_cycle, kws)
-    return ok({"ingest_started": True, "keywords": kws})
+    require_admin(creds, ADMIN_USER, ADMIN_PASS)
+    status,wait=await request_empty_refresh()
+    return ok({"refresh_status":status,"retry_after_seconds":wait})
 
 @app.post("/admin/ingest_push", include_in_schema=False)
 async def ingest_push(request: Request):
-    if request.headers.get("X-Ingest-Token", "") != _INGEST_TOKEN:
+    if not _INGEST_TOKEN or request.headers.get("X-Ingest-Token", "") != _INGEST_TOKEN:
         raise HTTPException(401, detail={"error": "bad_ingest_token"})
-    try: body = await request.json()
-    except Exception: raise HTTPException(400, detail={"error": "bad_json"})
-    added = 0
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    with _LOCK, conn() as c:
-        for item in body.get("drops", []):
-            d = (item.get("domain") or "").lower()
-            if not d: continue
-            tags = ",".join(tag_domain(d))
-            if store_ingested_drop(c, d, f"gha:{item.get('source_tag','')}", now, tags):
-                added += 1
-    print(f"[ingest-push] +{added} new drops", flush=True)
-    return ok({"added": added})
+    raise HTTPException(410, detail="This endpoint accepts no public source. Use the attributed zone snapshots.")
 
 
 
@@ -558,40 +662,7 @@ def bundle_page():
 
 @app.post("/checkout/bundle", include_in_schema=True)
 async def checkout_bundle():
-    """Bundle = all four products at discounted rate. Stripe one-session sub with line items per product."""
-    import httpx as _hx
-    sk = os.environ.get("STRIPE_SECRET_KEY", "")
-    line_items = [
-        ("MIG Professional", "500k financial data calls/mo", 7900),
-        ("DropRadar Desk", "5k domain intel calls/mo", 9900),
-        ("BreachWatch Shield", "2.5k exposure audit calls/mo", 7900),
-        ("EdgeScope SOC", "250 domains CT radar", 9900),
-    ]
-    subtotal = sum(p[2] for p in line_items)  # 35600 = 356 eur
-    bundle_price = 13500  # €135
-    # We charge bundle_price as single line item; product_data describes bundle.
-    form = {
-        "mode": "subscription",
-        "success_url": "https://market-insight-global.com/thanks?session_id={CHECKOUT_SESSION_ID}",
-        "cancel_url": "https://market-insight-global.com/bundle",
-        "client_reference_id": "infrastructure_bundle",
-        "line_items[0][quantity]": "1",
-        "line_items[0][price_data][currency]": "eur",
-        "line_items[0][price_data][unit_amount]": str(bundle_price),
-        "line_items[0][price_data][recurring][interval]": "month",
-        "line_items[0][price_data][product_data][name]": "Open Agents Infrastructure Bundle",
-        "line_items[0][price_data][product_data][description]": "MIG Pro + DropRadar Desk + BreachWatch Shield + EdgeScope SOC — all four APIs",
-    }
-    async with _hx.AsyncClient(timeout=30) as cli:
-        r = await cli.post("https://api.stripe.com/v1/checkout/sessions", data=form,
-                           headers={"Authorization": f"Bearer {sk}"})
-    if r.status_code >= 400:
-        raise HTTPException(502, detail={"error": "stripe_error", "body": r.text[:200]})
-    ss = r.json()
-    return {"ok": True, "data": {"checkout_url": ss["url"], "session_id": ss["id"],
-                                  "bundle_price_eur": bundle_price/100,
-                                  "individual_total_eur": subtotal/100,
-                                  "savings_eur": (subtotal-bundle_price)/100}}
+    raise HTTPException(410, detail={"error": "checkout_unavailable"})
 
 # --------------------------- landing -------------------------------------
 STATIC = BASE_DIR / "static"
@@ -606,21 +677,43 @@ def docs(): return (STATIC / "dropradar_docs.html").read_text()
 
 # ---- MCP streamable-HTTP transport (/mcp and /v1/mcp) ----
 import sys as _sys
-_sys.path.insert(0, "/home/hermes/apps/_shared")
-from mcp_transport import build_mcp_router, _proxy, format_tool_path
+_sys.path.insert(0, str(_RUNTIME))
+from mcp_transport import ToolProxyError, build_mcp_router, _proxy, email_signup_help, format_tool_path
+from _shared_mirror import monthly_quota
 
 
 _MCP_PORT = 8802
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('drop-radar', '1.3.0', 'Expired-domain intelligence: graded fresh drops with archive history. Review a supplied domain shortlist.')
+_MCP_NAME, _MCP_VER, _MCP_DESC = ('drop-radar', '1.12.3', 'Dated domain discovery leads, registry deletion history, and caller-owned candidate shortlists.')
 
 from _shared_mirror import candidate_intake
 
 _MCP_TOOL_TABLE = [
+    {"name": "drop_inventory_replay", "description": cl_inventory.DESCRIPTION, "method": "POST",
+     "path": "/v1/drops/replay", "schema": cl_inventory.SCHEMA, "body": True},
+    {"name": "drop_cl_deletions", "description": cl_deletions.DESCRIPTION, "method": "POST",
+     "path": "/v1/drops/cl-deletions", "schema": cl_deletions.SCHEMA, "body": True},
+    {"name": "drop_fr_deletion_history", "description": fr_deletion_history.DESCRIPTION, "method": "POST",
+     "path": "/v1/drops/fr-deletion-history", "schema": fr_deletion_history.SCHEMA, "body": True},
+    {"name":"drop_search","description":"Search sourced candidates by niche and archive grade. Continue with source.snapshot_id and next_cursor.",
+     "method":"GET","path":"/v1/drops/search?niche={niche}&min_grade={min_grade}&limit={limit}","body":None,
+     "schema":{"type":"object","additionalProperties":False,"properties":{
+         "niche":{"type":"string","maxLength":30,"default":""},
+         "min_grade":{"enum":["ANY","RICH","OK","THIN","EMPTY"],"default":"ANY"},
+         "limit":{"type":"integer","minimum":1,"maximum":100,"default":10},
+         "snapshot_id":{"type":"integer","minimum":1,"maximum":9999999999},
+         "after":{"type":"string","maxLength":254}}}},
+    {"name":"drop_shortlist","description":"Save, resume or delete an owned shortlist. Resume includes NIC Chile registration evidence for exact .cl names and retained Afnic deletions for .fr.",
+     "method":"POST","path":"/v1/drops/shortlist","schema":shortlist.SCHEMA,"body":True},
+    {"name":"drop_source_replay","description":"Replay a retained, dated DropRadar source snapshot by ID.",
+     "method":"GET","path":"/v1/drops/today?snapshot_id={snapshot_id}&limit={limit}&after={after}","body":None,
+     "schema":{"type":"object","required":["snapshot_id"],"additionalProperties":False,"properties":{
+         "snapshot_id":{"type":"integer","minimum":1,"maximum":9999999999},"after":{"type":"string","maxLength":254,"default":""},
+         "limit":{"type":"integer","minimum":1,"maximum":100,"default":10}}}},
     {"name": "drop_candidate_review", "description": candidate_intake.DESCRIPTION, "method": "POST",
      "path": "/v1/drops/candidate-review", "schema": candidate_intake.SCHEMA, "body": True},
-    {"name": 'drop_recent', "description": 'Recently dropped expired domains', "method": 'GET', "path": '/v1/drops/today?limit={limit}',
-     "schema": {'type': 'object', 'properties': {'limit': {'type': 'integer', 'default': 20}}}, "body": None},
-    {"name": 'drop_grade', "description": 'Grade an expired domain', "method": 'GET', "path": '/v1/domain/{domain}/report',
+    {"name": 'drop_recent', "description": 'Recent sourced domain candidates with dated registry evidence', "method": 'GET', "path": '/v1/drops/today?limit={limit}',
+     "schema": {'type': 'object', 'properties': {'limit': {'type': 'integer', 'default': 20, 'minimum': 1, 'maximum': 100}}}, "body": None},
+    {"name": 'drop_grade', "description": 'Check registry evidence and archive history for one exact domain', "method": 'GET', "path": '/v1/domain/{domain}/report',
      "schema": {'type': 'object', 'properties': {'domain': {'type': 'string'}}, 'required': ['domain']}, "body": None},
 ]
 
@@ -630,16 +723,36 @@ def _mcp_handler(tool, args, caller_key):
     for k, spec_ in props.items():
         if k not in filled and isinstance(spec_, dict) and "default" in spec_:
             filled[k] = spec_["default"]
-    path = format_tool_path(tool["path"], filled)
+    limit = props.get("limit")
+    if limit is not None and "limit" in filled:
+        value = filled["limit"]
+        if type(value) is not int or not limit["minimum"] <= value <= limit["maximum"]:
+            raise ToolProxyError("limit_out_of_range", limit_error(limit["maximum"]))
+    template = tool["path"]
+    if tool["name"] == "drop_search":
+        if "snapshot_id" in filled:
+            template += "&snapshot_id={snapshot_id}"
+        if "after" in filled:
+            template += "&after={after}"
+    path = format_tool_path(template, filled)
     out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", path, token=caller_key,
                  payload=filled if tool["body"] else None)
     return out.get("data", out) if isinstance(out, dict) else out
 
 _build_tools = [{"name": t["name"], "description": t["description"], "inputSchema": t["schema"],
                  "caller_bound": True, "handler": (lambda arguments, caller_key, t=t: _mcp_handler(t, arguments, caller_key))} for t in _MCP_TOOL_TABLE]
+_build_tools.append({
+    "name": "drop_quota_status", "description": monthly_quota.DESCRIPTION, "inputSchema": monthly_quota.SCHEMA,
+    "caller_bound": True,
+    "handler": lambda arguments, caller_key: monthly_quota.receipt(
+        arguments, caller_key, _verified_keys, TIERS,
+    ),
+})
+_MCP_MANIFEST = json.loads((BASE_DIR / "sdks" / "mcp_manifest.json").read_text())
+_KEY_SIGNUP_HELP = email_signup_help(_MCP_MANIFEST["server"]["auth"]["free_key_signup"])
 app.include_router(build_mcp_router(
     _MCP_NAME, _MCP_VER, _MCP_DESC, _MCP_PORT, _build_tools,
-    manifest=json.loads((BASE_DIR / "sdks" / "mcp_manifest.json").read_text()),
+    manifest=_MCP_MANIFEST, signup_help=_KEY_SIGNUP_HELP,
 ))
 
 
@@ -656,7 +769,7 @@ def _registry_auth():
     return Response(content=_REGISTRY_AUTH + "\n", media_type="text/plain")
 # ---- SEO: sitemap.xml + robots.txt (shared module) ----
 import sys as _sse
-_sse.path.insert(0, "/home/hermes/apps/_shared")
+_sse.path.insert(0, str(_RUNTIME))
 from seo import mount_seo_routes as _msr, audit_pages as _audp
 _SEO_INFO = _msr(app, 'dropradar')
 
@@ -665,8 +778,40 @@ _SEO_INFO = _msr(app, 'dropradar')
 def drops_candidate_review(request: Request, body: candidate_intake.Request, authpair: tuple = Depends(auth_dep)):
     row, _ = authpair
     try:
-        result = candidate_intake.review(body)
+        names = candidate_intake.candidate_domains(body)
+        result = candidate_intake.review(body, _registration.collect(names, include_cl=True), names=names)
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
     request.state.dr_key = row
+    return ok(result)
+
+
+@app.post("/v1/drops/shortlist")
+def drops_shortlist(request: Request, body: shortlist.Request, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    try:
+        result = shortlist.operation(conn,row["key_hash"],body)
+    except ValueError as error:
+        raise HTTPException(400,detail=str(error)) from None
+    if result is None:
+        raise HTTPException(404,detail="Shortlist not found.")
+    if body.action=="resume":
+        names=result["domains"]
+        with closing(conn()) as db:
+            slots=",".join("?" for _ in names)
+            records={record["domain"]:archive_status(record["payload"]) for record in
+                     db.execute(f"SELECT domain,payload FROM drop_archive_evidence WHERE domain IN ({slots})",names)}
+        candidates=[{"domain":name, "grade":{"domain":name,"cdx":records[name]}}
+                    if name in records and records[name]["freshness"]=="fresh" else {"domain":name} for name in names]
+        review=candidate_intake.Request(candidates=candidates)
+        details = candidate_intake.review(review, _registration.collect(names, include_cl=True), names=names)
+        coverage, deletions = fr_deletion_history.shortlist_evidence(BASE_DIR / "data", names)
+        if coverage is not None:
+            details["registry_deletion_coverage"] = coverage
+        for candidate in details["rows"]:
+            if candidate["domain"] in deletions:
+                candidate["registry_deletion"] = deletions[candidate["domain"]]
+        result["review"] = details
+    if result["status"]!="shortlist_limit_reached" and body.action!="delete":
+        request.state.dr_key=row
     return ok(result)

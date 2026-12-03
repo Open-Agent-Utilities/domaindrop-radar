@@ -9,38 +9,155 @@
 <style>
 body{font:15px/1.65 -apple-system,BlinkMacSystemFont,sans-serif;color:#16211b;background:#f7faf9;max-width:860px;margin:0 auto;padding:24px}
 header{border-bottom:1px solid #dbe7e1;padding:14px 0;display:flex;justify-content:space-between}
-a{color:#0e9f6e;text-decoration:none}
+a{color:#146344;text-decoration:underline}
 h1{margin:30px 0 8px;font-size:26px}
 h2{margin:26px 0 8px;font-size:20px}
 code{background:#e6f2ed;padding:2px 5px;border-radius:4px}
-pre{background:#0e1a15;color:#d8efe5;padding:14px;border-radius:8px;overflow-x:auto;font-size:13px;margin:12px 0}
+pre{background:#0e1a15;color:#d8efe5;padding:14px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;margin:12px 0}
 .note{background:#fef9c3;border-left:3px solid #eab308;padding:10px 14px;border-radius:0 6px 6px 0;margin:12px 0;font-size:14px}
 table{width:100%;border-collapse:collapse;font-size:14px;margin:10px 0}
 th,td{padding:8px;border-bottom:1px solid #dbe7e1;text-align:left}
-footer{border-top:1px solid #dbe7e1;margin-top:48px;padding:18px 0;color:#6b7c74;font-size:13px}
+footer{border-top:1px solid #dbe7e1;margin-top:48px;padding:18px 0;color:#4b6356;font-size:13px}
 .method{display:inline-block;font-weight:700;font-size:12px;background:#dcfce7;color:#166534;padding:2px 8px;border-radius:4px;margin-right:6px}
 input{padding:10px;border:1px solid #cbd5e1;border-radius:6px;width:60%}
-button{padding:10px 16px;background:#0e9f6e;color:#fff;border:0;border-radius:6px;cursor:pointer}
+button{padding:10px 16px;background:#146344;color:#fff;border:0;border-radius:6px;cursor:pointer}
 </style>
 </head>
 <body>
-<header><b>DropRadar API Reference</b><a href="/">← home</a></header>
+<header><b>DropRadar API Reference</b><a href="/">← home</a></header><main>
 
 <h1>Getting a free key</h1>
-<p>Type your email below — a Scout-tier key (20 calls/month) is issued instantly. No card.</p>
-<input id="ks-email" type="email" placeholder="you@example.com">
-<button onclick="getKey()">Get my key</button>
-<pre id="ks-result" style="display:none"></pre>
+<style>
+#verified-key-start button,#verified-key-confirm button{background:#16474a;color:#fff;border:0;border-radius:6px;padding:10px 14px;cursor:pointer}
+#verified-key-start input:not([type=checkbox]),#verified-key-confirm input{box-sizing:border-box;width:min(100%,26rem)}
+#verified-key-start input[type=checkbox]{width:auto}
+#verified-key-result{white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+<section aria-label="Verified free key signup">
+<p>We’ll email you a one-time code to issue or replace a free API key.</p>
+<p>Look for the code from <code>access@verify.market-insight-global.com</code> (Open Agent Utilities). If you already have a working key, you can keep using it until you confirm a replacement.</p>
+<p>The free allowance is per verified email address on this product. Plus-tagged addresses are treated as distinct addresses.</p>
+<form id="verified-key-start">
+  <p><label for="verified-key-email">Email address</label><br>
+    <input id="verified-key-email" type="email" required autocomplete="email" maxlength="254"></p>
+  <details>
+    <summary>Recover an older key</summary>
+    <p>Enter your old key to keep its quota and saved data. If this email has only been used for an older, unverified key, you can start a separate account.</p>
+    <p><label for="verified-key-legacy">Existing API key</label><br>
+      <input id="verified-key-legacy" type="password" maxlength="128" autocomplete="off"></p>
+    <p><label><input id="verified-key-fresh" type="checkbox"> Start a separate account</label></p>
+  </details>
+  <p><button type="submit">Email a code</button></p>
+</form>
+<form id="verified-key-confirm" hidden>
+  <p><label for="verified-key-code">Verification code</label><br>
+    <input id="verified-key-code" type="text" required maxlength="32" autocomplete="one-time-code" spellcheck="false"></p>
+  <p><button type="submit">Verify and get key</button> <button id="verified-key-restart" type="button">Start over</button></p>
+</form>
+<p id="verified-key-message" role="status" aria-live="polite"></p>
+<pre id="verified-key-result" hidden tabindex="0" aria-label="Your new API key"></pre>
+<details>
+  <summary>Request a key from an agent or script</summary>
+  <p>POST a JSON object with <code>email</code> to <code>/keys/self-serve</code>. With the returned
+    <code>data.challenge_id</code> and the code from your mailbox, POST <code>challenge_id</code> and
+    <code>code</code> to <code>/keys/self-serve/confirm</code>. Save <code>data.api_key</code>
+    and use it in the <code>Authorization: Bearer</code> header. Verified recovery replaces the
+    previous verified key and keeps its remaining quota.</p>
+</details>
+</section>
 <script>
-async function getKey(){
- const b=document.querySelector('#ks-email ~ button');b.disabled=true;b.textContent='Issuing…';
- const email=document.getElementById('ks-email').value;
- const r=await fetch('/keys/self-serve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email})});
- const j=await r.json();const out=document.getElementById('ks-result');out.style.display='block';
- out.textContent = j.ok ? 'Your key (save it now):\n'+j.data.api_key+'\n\nQuota: '+j.data.quota+' calls/mo'
-                        : 'Error: '+(j.detail?.message||j.detail?.error||'unknown');
- b.disabled=false;b.textContent='Get my key';
-}
+(() => {
+  const start = document.getElementById("verified-key-start");
+  const confirm = document.getElementById("verified-key-confirm");
+  const email = document.getElementById("verified-key-email");
+  const legacy = document.getElementById("verified-key-legacy");
+  const fresh = document.getElementById("verified-key-fresh");
+  const code = document.getElementById("verified-key-code");
+  const message = document.getElementById("verified-key-message");
+  const result = document.getElementById("verified-key-result");
+  let challenge;
+  const errors = {
+    invalid_email: "Enter a valid email address.",
+    verification_rate_limited: "Please wait before requesting another code.",
+    verification_daily_limit: "Today’s verification email limit has been reached. Try again after midnight UTC.",
+    verification_invalid: "The code is invalid, expired or already used.",
+    key_recovery_unavailable: "This account or key could not be recovered.",
+    verified_account_already_exists: "This email already has a verified key. Start over without the separate-account option to replace it.",
+    legacy_recovery_choice_required: "To keep your older key’s quota and data, start over and provide it. You can also choose to start a separate account.",
+    invalid_recovery_choice: "Provide an existing key or choose to start a separate account."
+  };
+  async function post(url, body) {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(body),
+    });
+    const output = await response.json();
+    if (!response.ok) {
+      const wait = output.detail?.retry_after_seconds;
+      if (response.status === 429 && Number.isSafeInteger(wait) && wait > 0) {
+        const minutes = Math.ceil(wait / 60);
+        throw new Error(`Try again in about ${minutes} minute${minutes === 1 ? "" : "s"}.`);
+      }
+      throw new Error(errors[output.detail?.error] || "Verification is temporarily unavailable.");
+    }
+    return output.data;
+  }
+  function reset() {
+    challenge = undefined;
+    code.value = "";
+    result.textContent = "";
+    result.hidden = true;
+    message.textContent = "";
+    confirm.hidden = true;
+    start.hidden = false;
+    email.focus();
+  }
+  document.getElementById("verified-key-restart").addEventListener("click", reset);
+  start.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = event.submitter;
+    button.disabled = true;
+    message.textContent = "Requesting a verification code…";
+    result.textContent = "";
+    result.hidden = true;
+    try {
+      const body = {email: email.value.trim()};
+      if (legacy.value) body.legacy_key = legacy.value.trim();
+      if (fresh.checked) body.start_fresh = true;
+      challenge = (await post("/keys/self-serve", body)).challenge_id;
+      legacy.value = "";
+      start.hidden = true;
+      confirm.hidden = false;
+      message.textContent = "Check your inbox and enter the code within 15 minutes.";
+      code.focus();
+    } catch (error) {
+      message.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  confirm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = event.submitter;
+    button.disabled = true;
+    message.textContent = "Verifying your code…";
+    try {
+      const data = await post("/keys/self-serve/confirm", {challenge_id: challenge, code: code.value.trim()});
+      challenge = undefined;
+      code.value = "";
+      confirm.hidden = true;
+      message.textContent = "Copy your new API key now and save it somewhere secure.";
+      result.textContent = data.api_key;
+      result.hidden = false;
+      result.focus();
+    } catch (error) {
+      message.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+})();
 </script>
 
 <h2>Envelopes</h2>
@@ -49,10 +166,19 @@ async function getKey(){
 
 <h2>Endpoints</h2>
 <p><span class="method">GET</span> <b>/health</b> — service status, no auth.</p>
-<p><span class="method">GET</span> <b>/v1/drops/today?limit=20</b> — Freshly indexed drops, prescreened. Scout capped at 10 results, tier caps to 100.</p>
+<p><span class="method">GET</span> <b>/v1/drops/today?limit=20</b> — Dated source candidates. Scout capped at 10 results, tier caps to 100.</p>
 <p><span class="method">GET</span> <b>/v1/drops/search?niche=&amp;min_grade=OK&amp;limit=30</b> — Filter by niche tag (health, coffee, water, sleep, nursing, dna, driving, pension, energy, crypto) or grade (RICH/OK/THIN).</p>
 <p><span class="method">GET</span> <b>/v1/domain/{domain}/report?deep=1</b> — Full dossier. <code>deep=1</code> on paid tiers adds DFS backlinks + spam score.</p>
 <p><span class="method">POST</span> <b>/v1/watches</b> — Body <code>{"email":"you@x.com","criteria":{"niche":"health","min_grade":"OK"}}</code> — creates daily digest subscription.</p>
+
+<h2>Registration evidence</h2>
+<p>The feed, search, report and candidate review include <code>registration_status</code>,
+<code>purchase_availability</code>, and a timestamped registry receipt. A fresh exact-name
+RDAP miss is <code>not_found</code> and calls for a registrar check. Purchase availability is
+<code>unknown</code> until confirmed. A registered domain is unavailable for new registration.</p>
+<p>The registry check currently covers .com, .net, .org, .info and .nl. A stale record,
+unsupported suffix or deeper name, or unavailable registry leaves registration status <code>unknown</code>.
+Candidate lists reuse recent receipts and attempt up to four live lookups per request. The shortlist accepts prior caller receipts as context.</p>
 
 <h2>Example</h2>
 <pre>
@@ -73,7 +199,36 @@ print(json.loads(urllib.request.urlopen(req).read())["data"]["drops"])
 <h2>MCP</h2>
 <p>Manifest at <code>/.well-known/mcp-manifest.json</code> for agent autodiscovery.</p>
 
-<footer>DropRadar · operated by Open Agents · support@consensus-protocol-v4.org<br>
+
+<section id="inventory-replay" tabindex="-1"><h2>Resume daily .cl candidates</h2>
+<p>Call <code>drop_inventory_replay</code> over MCP, or send the same JSON with your DropRadar key to <code>POST /v1/drops/replay</code>. Start with <code>{}</code> to read the latest snapshot. Send <code>{"start_at_tail":true}</code> on the first call to begin with the next snapshot instead.</p>
+<p>Save <code>next_cursor</code> with the same key and send it as <code>cursor</code> on later calls. Follow <code>has_more</code>, even on an empty page, and save the returned cursor when it advances. Each item has a stable observation ID and a source snapshot. Each nonempty page uses one call. Empty polls use no monthly quota.</p>
+<p>After the starting snapshot, names shared by adjacent daily lists are suppressed. A gap reports <code>skipped_days</code> and may include a repeated name. An unavailable snapshot preserves your cursor. Coverage is limited to NIC Chile’s reported list. For a separately dated registration check, use <a href="#cl-deletions">the exact-name lookup</a>.</p>
+</section>
+<section id="cl-deletions" tabindex="-1"><h2>Read daily .cl registry deletions</h2>
+<p>Call <code>drop_cl_deletions</code> with <code>{}</code>, or send it with your DropRadar key to <code>POST /v1/drops/cl-deletions</code>.</p>
+<p><a href="https://nic.cl/dominios/">NIC Chile</a> lists completed .cl deletions still available when it generated its last-day export. Each result includes the source window and query time. Exact deletion times and the query time zone are unavailable.</p>
+<p>Save <code>source.snapshot_day</code> and send it back to replay that UTC retrieval day. If <code>next_cursor</code> is present, pass it as <code>after</code> with the same snapshot day. Latest results older than 30 hours report <code>stale</code>. An explicit replay can still read that snapshot.</p>
+<p>Both daily .cl tools return up to 100 names per page, including on the free plan. A 358-name baseline takes four metered pages. A key with all 20 monthly calls can read up to 2,000 names across its nonempty pages. Pass a smaller <code>limit</code> if your client needs shorter responses. Reads require a key with quota remaining.</p>
+<p>Pass one <code>domain</code> to check its snapshot membership and request separately dated NIC Chile registration evidence. The registration check can run when no fresh snapshot is available. An empty page without a confirmed registration result uses no quota. Purchase availability remains unverified.</p>
+</section>
+<section id="source-and-shortlist"><h2>Source evidence and saved shortlists</h2>
+<p><code>drop_recent</code> returns dated .ee DNS delegation removals from the <a href="https://ee-domains.sqroot.eu/">ee-domains project by Ando Roots</a>, derived from the <a href="https://www.internet.ee/domains/ee-zone-file">Estonian Internet Foundation zone file</a> under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. A removal is a research lead. Registration and purchase availability require separate evidence.</p>
+<p><code>drop_fr_deletion_history</code> (POST <code>/v1/drops/fr-deletion-history</code>) reads day-precision .fr deletions from the latest <a href="https://www.afnic.fr/en/products-and-services/fr-and-associated-services/shared-data-reuse-fr-data/">Afnic monthly archive</a>. Replay any month listed in <code>available_archive_months</code> with <code>archive_month</code> (YYYY-MM). Pass the returned <code>next_cursor</code> as <code>after</code> to continue the same archive. An exact <code>domain</code> checks current registration separately where supported. A deletion date or RDAP miss does not establish purchase availability.</p>
+<p>For one domain across all retained archives, pass <code>domain</code> and <code>all_months: true</code>. Each deletion includes its archive month and source link. A <code>partial</code> result lists any months that could not be checked. Current registration is reported separately.</p>
+<p>The .ee feed distinguishes a known stale snapshot, a pending refresh, an unavailable source and a completed empty sample. A stale response includes its last source observation and receipt times. Limits outside the published range return <code>limit_out_of_range</code>.</p>
+<p>Pending, stale and unavailable refreshes use no quota. A response with sourced candidates uses one call. An empty snapshot uses no quota. Save <code>source.snapshot_id</code> and use <code>drop_source_replay</code> to read it again within seven days. Pass the returned <code>next_cursor</code> as <code>after</code> with the same snapshot ID to continue.</p>
+<p>Use <code>drop_search</code> for a niche. <code>ANY</code> includes candidates with missing archive evidence. If <code>has_more</code> is true, keep the same filters and pass <code>source.snapshot_id</code> as <code>snapshot_id</code> and <code>next_cursor</code> as <code>after</code>. The snapshot fixes the source candidates, while archive grades can refresh between requests. The archive order is RICH, OK, THIN, EMPTY. Counts refer to sampled, month-collapsed archive rows. Unavailable archives omit the numeric counts, and old results carry a stale status.</p>
+<p>For unsupported zones, <code>check_registry_or_registrar</code> identifies the next step. For .ee leads, use Estonian Internet Foundation WHOIS or a .ee registrar. Exact .cl registration checks for grading, candidate review and shortlists use NIC Chile WHOIS.</p>
+<p>Call <code>drop_shortlist</code> with <code>{"action":"save","domains":["example.com","example.org"]}</code>. Save its ID and use <code>resume</code> to recheck registration evidence with the same product key. Use <code>delete</code> to remove a saved list.</p>
+<p>For exact <code>.cl</code> names, resume reuses fresh NIC Chile WHOIS evidence from the exact lookup or attempts a new check within the four-lookup request limit. The row includes its source, observation time and freshness. A deferred or unavailable check reports <code>unknown</code> with a reason. Purchase availability remains unverified.</p>
+<p>On resume, each <code>.fr</code> row includes <code>registry_deletion</code>. The latest observed Afnic deletion includes its date, archive month and source link. <code>registry_deletion_coverage</code> lists the retained months checked and any that were unavailable. With partial or unavailable coverage, an unmatched deletion is <code>unknown</code>. Current registration has its own observation time. Use registrar evidence to check purchase availability.</p></section>
+<section id="client-key-setup"><h2>Set up an agent key</h2>
+<p>Official MCP Registry record: <a href="https://registry.modelcontextprotocol.io/v0.1/servers/org.consensus-protocol-v4%2Fdrop-radar/versions/latest"><code>org.consensus-protocol-v4/drop-radar</code></a>.</p>
+<p id="monthly-quota">Call <code>drop_quota_status</code> over MCP with <code>{}</code> to read your monthly limit, remaining calls, and next reset at midnight UTC on the first day of the month. The tool uses zero calls and works with an active key even when your balance is zero.</p>
+<p>Request a mailbox code at <code>POST /keys/self-serve</code> and send the challenge ID and code to <code>POST /keys/self-serve/confirm</code>. Save the raw key in your client under <code>DROPRADAR_API_KEY</code>. The HTTP request sends <code>Authorization: Bearer &lt;key&gt;</code>.</p>
+<p>The free plan has 20 metered calls per verified email address on this product each calendar month, resetting at midnight UTC. Confirming a replacement for the same verified free account retains its used quota and retires the previous key. Use your key to save and resume candidate shortlists. Pending or empty source reads do not use monthly quota.</p></section>
+</main><footer>DropRadar · operated by Open Agents · support@market-insight-global.com<br>
 Derived from public data (Wayback Machine, DNS). Not affiliated with them.</footer>
 </body>
 </html>
