@@ -26,7 +26,7 @@ from fastapi.openapi.docs import get_redoc_html
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
-from fastapi.responses import Response, HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, Response, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel
 
@@ -723,6 +723,32 @@ async def ingest_push(request: Request):
         raise HTTPException(401, detail={"error": "bad_ingest_token"})
     raise HTTPException(410, detail="This endpoint accepts no public source. Use the attributed zone snapshots.")
 
+
+
+@app.api_route("/og.png", methods=["GET", "HEAD"], include_in_schema=False)
+def og_image():
+    return FileResponse(STATIC / "og.png", media_type="image/png")
+
+
+_POLICY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'self' https://static.cloudflareinsights.com; "
+        "style-src 'self'; connect-src 'self' https://cloudflareinsights.com; "
+        "img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    ),
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "X-Content-Type-Options": "nosniff",
+}
+
+
+@app.api_route("/privacy", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
+def service_privacy():
+    return FileResponse(STATIC / "privacy.html", media_type="text/html", headers=_POLICY_HEADERS)
+
+
+@app.api_route("/terms", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
+def service_terms():
+    return FileResponse(STATIC / "terms.html", media_type="text/html", headers=_POLICY_HEADERS)
 
 
 @app.api_route("/bundle", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
