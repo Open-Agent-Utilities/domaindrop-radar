@@ -846,7 +846,17 @@ def _registry_auth():
 import sys as _sse
 _sse.path.insert(0, str(_RUNTIME))
 from seo import mount_seo_routes as _msr, audit_pages as _audp
+import seo as _oa_seo
+from content_routes import ContentPaths, content_router
+from fastapi.responses import FileResponse as _ContentFile
+_oa_seo._PAGES['dropradar'] = ContentPaths(STATIC, _oa_seo._PAGES['dropradar'])
 _SEO_INFO = _msr(app, 'dropradar')
+app.include_router(content_router(STATIC))
+
+
+@app.api_route('/static/content.css', methods=['GET', 'HEAD'], include_in_schema=False)
+def _content_css():
+    return _ContentFile(STATIC / 'content.css', media_type='text/css')
 
 
 @app.post("/v1/drops/candidate-review", description=candidate_intake.DESCRIPTION)

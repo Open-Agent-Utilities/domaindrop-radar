@@ -1,0 +1,42 @@
+
+:root{--ink:#16211b;--accent:#0e9f6e;--bg:#f7faf9;--card:#fff;--line:#dbe7e1}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:16px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+.wrap{max-width:1060px;margin:0 auto;padding:24px}
+header{border-bottom:1px solid var(--line);padding:16px 0;display:flex;justify-content:space-between;align-items:center}
+.logo{font-weight:700;font-size:19px}
+nav a{margin-left:22px;color:var(--accent);text-decoration:none;font-size:14px}
+h1{font-size:32px;margin:40px 0 12px;letter-spacing:-.02em}
+.sub{color:#4a5f56;font-size:17px;max-width:660px}
+.cta{display:inline-block;background:var(--accent);color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600;margin-top:20px}
+.badge{background:#d1fae5;color:#065f46;padding:3px 10px;border-radius:99px;font-size:12px;margin-left:10px;vertical-align:middle}
+h2{margin:40px 0 10px;font-size:23px}
+table{width:100%;border-collapse:collapse;font-size:14px;margin:12px 0}
+th,td{padding:9px;border-bottom:1px solid var(--line);text-align:left}
+pre{background:#0e1a15;color:#d8efe5;padding:14px;border-radius:8px;overflow-x:auto;font-size:13px;margin:12px 0}
+.registration-example{white-space:pre-wrap;overflow-wrap:anywhere}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:28px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px}
+.card.hl{outline:2px solid var(--accent)}
+.price{font-size:26px;font-weight:700;margin:6px 0}
+ul.feat{list-style:none;font-size:14px;margin-top:10px}
+ul.feat li{padding:3px 0;border-top:1px dashed var(--line)}
+footer{border-top:1px solid var(--line);margin-top:52px;padding:18px 0;color:#6b7c74;font-size:13px}
+.btn{display:inline-block;padding:8px 14px;border-radius:6px;text-decoration:none;font-size:14px;font-weight:600;margin-top:10px;background:#e6f5ef;color:#0b7a53}
+
+.mcp-setup{max-width:100%;margin:1.75rem 0}
+.mcp-setup h2{margin:0 0 .45rem}
+.mcp-setup details{margin:.5rem 0}
+.mcp-setup details p{margin:.4rem 0}
+.mcp-setup summary{cursor:pointer;font-weight:600;min-height:28px}
+.mcp-setup pre,.mcp-call pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+.mcp-setup pre code,.mcp-call pre code{padding:0;background:transparent;color:inherit}
+.mcp-url{overflow-wrap:anywhere}
+.mcp-compatible{margin-top:.65rem}
+@media (min-width:540px) and (max-width:980px){.pricing-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:539px){.pricing-grid{grid-template-columns:minmax(0,1fr)}}
+
+main article{max-width:720px}
+main article h2{font-size:22px;margin:32px 0 8px}
+main article p,main article ul,main article ol{margin:12px 0}
+main article ul,main article ol{padding-left:24px}
