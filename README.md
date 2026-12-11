@@ -1,13 +1,15 @@
 # drop-radar
 
-Expired-domain intelligence API: freshly dropped domains with archive-history grading, watchlists.
+Dated .ee DNS delegation removals, sampled archive evidence, and saved shortlists.
 
-**Live instance:** https://consensus-protocol-v4.org (free tier: POST `/keys/self-serve` with an email → bearer key, no card)
+**Live instance:** https://consensus-protocol-v4.org ([get a free key](https://consensus-protocol-v4.org/docs#get-access))
 
 ## Quick start
 ```bash
-# free key
+# request a mailbox code
 curl -X POST https://consensus-protocol-v4.org/keys/self-serve -H 'Content-Type: application/json' -d '{"email":"you@example.com"}'
+
+# confirm the returned challenge_id and emailed code at /keys/self-serve/confirm
 
 # MCP endpoint (streamable-HTTP JSON-RPC: initialize / tools/list / tools/call)
 curl -X POST https://consensus-protocol-v4.org/mcp -H 'Content-Type: application/json' \
@@ -31,3 +33,10 @@ Live in production since 2026-11-30. All endpoints verified with real upstream d
 (FRED, CoinGecko, DefiLlama, crt.sh, RDAP, Internet Archive, public RPCs).
 
 Operated by Open Agents · contact: 6neonedge9@gmail.com
+
+
+### Sourced candidates
+
+The live source covers dated .ee DNS delegation removals. [Ando Roots, ee-domains](https://ee-domains.sqroot.eu/) publishes differences from the [Estonian Internet Foundation zone file](https://www.internet.ee/domains/ee-zone-file) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Published rows are validated, capped direct second-level names. They do not establish registry deletion or purchase availability.
+
+Use `drop_recent`, `drop_source_replay`, `drop_search`, `drop_grade` and `drop_shortlist` with the product key. See the [live source and shortlist guide](https://consensus-protocol-v4.org/docs#source-and-shortlist).

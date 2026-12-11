@@ -5,3 +5,4 @@ deploy/ingest_token.json
 deploy/stripe_whsec.txt
 __pycache__/
 *.pyc
+*.sqlite*

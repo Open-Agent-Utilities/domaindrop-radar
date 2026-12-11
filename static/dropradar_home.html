@@ -6,8 +6,8 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DropRadar — Expired-Domain Intelligence API</title>
-<meta name="description" content="Freshly dropped domains graded by archive history. Free tier.">
+<title>DropRadar — Domain Discovery API</title>
+<meta name="description" content="Dated .cl and .fr registry deletion lists, replay and exact-domain evidence over MCP and REST.">
 <style>
 :root{--ink:#16211b;--accent:#0e9f6e;--bg:#f7faf9;--card:#fff;--line:#dbe7e1}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -24,6 +24,7 @@ h2{margin:40px 0 10px;font-size:23px}
 table{width:100%;border-collapse:collapse;font-size:14px;margin:12px 0}
 th,td{padding:9px;border-bottom:1px solid var(--line);text-align:left}
 pre{background:#0e1a15;color:#d8efe5;padding:14px;border-radius:8px;overflow-x:auto;font-size:13px;margin:12px 0}
+.registration-example{white-space:pre-wrap;overflow-wrap:anywhere}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:28px 0}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px}
 .card.hl{outline:2px solid var(--accent)}
@@ -32,88 +33,128 @@ ul.feat{list-style:none;font-size:14px;margin-top:10px}
 ul.feat li{padding:3px 0;border-top:1px dashed var(--line)}
 footer{border-top:1px solid var(--line);margin-top:52px;padding:18px 0;color:#6b7c74;font-size:13px}
 .btn{display:inline-block;padding:8px 14px;border-radius:6px;text-decoration:none;font-size:14px;font-weight:600;margin-top:10px;background:#e6f5ef;color:#0b7a53}
+
+.mcp-setup{max-width:100%;margin:1.75rem 0}
+.mcp-setup h2{margin:0 0 .45rem}
+.mcp-setup details{margin:.5rem 0}
+.mcp-setup details p{margin:.4rem 0}
+.mcp-setup summary{cursor:pointer;font-weight:600;min-height:28px}
+.mcp-setup pre,.mcp-call pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+.mcp-setup pre code,.mcp-call pre code{padding:0;background:transparent;color:inherit}
+.mcp-url{overflow-wrap:anywhere}
+.mcp-compatible{margin-top:.65rem}
+@media (min-width:540px) and (max-width:980px){.pricing-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:539px){.pricing-grid{grid-template-columns:minmax(0,1fr)}}
 </style>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "c953ea4a57cd4903836560399436d1d9"}'></script>
 </head>
 <body>
 <header><div class="wrap" style="display:flex;justify-content:space-between;align-items:center;padding:0">
 <div class="logo">DomainDrop&nbsp;Radar</div>
-<nav><a href="#pricing">Pricing</a><a href="/docs">Docs</a><a href="mailto:support@consensus-protocol-v4.org">Contact</a>  <a href="/bundle">🎁 Bundle (Save 52%)</a>
+<nav><a href="#pricing">Pricing</a><a href="/docs">Docs</a><a href="mailto:support@market-insight-global.com">Contact</a>
 </nav>
 </div></header>
 
 <main class="wrap">
-<h1>Expired domains, graded &amp; searchable — as a JSON API.</h1>
-<p class="sub">Stop scrolling endless auction pages. Get freshly-dropped domains with archive-history grades, backlink stats, and niche tags — delivered over a clean REST API with a free tier. Built for PBN builders, domain investors, and automated agents.</p>
+<h1>Dated domain deletion lists from NIC Chile and Afnic.</h1>
+<p class="sub">Read .cl and .fr deletion lists, replay retained snapshots, and save a shortlist. Check dated registry evidence before deciding whether a domain is worth pursuing.</p>
 <p><a class="cta" href="/docs#get-access">Get a free API key</a><span class="badge">no card needed</span></p>
+<p class="mcp-compatible">Works with Claude, Cursor and other MCP clients.</p>
 
-<h2>Sample output</h2>
-<pre>
-GET /v1/drops/today
+<section class="mcp-setup" aria-labelledby="connect-agent">
+  <h2 id="connect-agent">Connect your agent</h2>
+  <p>MCP URL <code class="mcp-url">https://consensus-protocol-v4.org/mcp</code></p>
+  <p>Replace <code>YOUR_KEY</code> with your free API key.</p>
+  <details>
+    <summary>Claude Code</summary>
+    <p>Run this command in your terminal.</p>
+    <pre tabindex="0"><code>claude mcp add --transport http dropradar https://consensus-protocol-v4.org/mcp --header &quot;Authorization: Bearer YOUR_KEY&quot;</code></pre>
+  </details>
+  <details>
+    <summary>Cursor</summary>
+    <p>Add this server to your Cursor <code>mcp.json</code>.</p>
+    <pre tabindex="0"><code>{
+  &quot;mcpServers&quot;: {
+    &quot;dropradar&quot;: {
+      &quot;url&quot;: &quot;https://consensus-protocol-v4.org/mcp&quot;,
+      &quot;headers&quot;: {
+        &quot;Authorization&quot;: &quot;Bearer YOUR_KEY&quot;
+      }
+    }
+  }
+}</code></pre>
+  </details>
+  <details>
+    <summary>Claude Desktop</summary>
+    <p>With Node.js installed, add this server to <code>claude_desktop_config.json</code> and restart Claude Desktop.</p>
+    <pre tabindex="0"><code>{
+  &quot;mcpServers&quot;: {
+    &quot;dropradar&quot;: {
+      &quot;command&quot;: &quot;npx&quot;,
+      &quot;args&quot;: [
+        &quot;-y&quot;,
+        &quot;mcp-remote&quot;,
+        &quot;https://consensus-protocol-v4.org/mcp&quot;,
+        &quot;--header&quot;,
+        &quot;Authorization:${AUTH_HEADER}&quot;
+      ],
+      &quot;env&quot;: {
+        &quot;AUTH_HEADER&quot;: &quot;Bearer YOUR_KEY&quot;
+      }
+    }
+  }
+}</code></pre>
+  </details>
+  
+</section>
+
+
+<h2>Sample from NIC Chile</h2>
+<p>Selected fields from the .cl deletion snapshot retrieved on December 2, 2026. A listed deletion does not confirm current registration availability.</p>
+<pre class="registration-example">POST /v1/drops/cl-deletions
+{"snapshot_day":"2026-12-02","limit":1}
 
 {
-  "ok": true,
-  "data": {
-    "drops": [
-      {
-        "domain": "blue-filters.de",
-        "cdx_grade": "RICH",
-        "years_span": "2011-2022",
-        "available": "available-free",
-        "niche_tags": ["water"],
-        "backlinks": {"rd": 82, "spam_score": 51}
-      }
-    ]
-  }
-}
-</pre>
-
-<h2>Endpoints</h2>
+  "status": "replayed",
+  "source": {"publisher":"NIC Chile","snapshot_day":"2026-12-02"},
+  "items": [{"domain":"18etc.cl"}],
+  "next_cursor": "18etc.cl"
+}</pre>
+<h2>Deletion and registration evidence</h2>
 <table>
-<tr><th>Endpoint</th><th>Description</th></tr>
-<tr><td><code>GET /v1/drops/today</code></td><td>Freshly-indexed drops, pre-screened (spam-filtered, history-graded)</td></tr>
-<tr><td><code>GET /v1/drops/search?niche=health</code></td><td>Niche-tagged search across our full indexed corpus</td></tr>
-<tr><td><code>GET /v1/domain/{d}/report</code></td><td>Full dossier: Wayback years, availability status, backlinks, spam score</td></tr>
-<tr><td><code>POST /v1/watches</code></td><td>Create watchlist: email + criteria → daily digest</td></tr>
-</table>
-
-<h2>What we grade (and competitors don't)</h2>
-<table>
-<tr><th>Signal</th><th>Raw lists sell</th><th>DropRadar includes</th></tr>
-<tr><td>DNS status</td><td>✔</td><td>✔ (with re-registration detection)</td></tr>
-<tr><td>Archive history grade (RICH/OK/THIN)</td><td>—</td><td>✔ (Wayback CDX analysed)</td></tr>
-<tr><td>Year-span continuity</td><td>—</td><td>✔</td></tr>
-<tr><td>Spam-anchor detection via DFS</td><td>—</td><td>✔ (paid tier)</td></tr>
-<tr><td>Niche auto-tagging</td><td>manual</td><td>✔ automatic</td></tr>
-<tr><td>Machine-readable output</td><td>CSV/PDF</td><td>JSON API + MCP manifest</td></tr>
+<tr><th>MCP tool</th><th>What it returns</th></tr>
+<tr><td><code>drop_cl_deletions</code></td><td>NIC Chile deletion snapshots and separately dated registration evidence for an exact name.</td></tr>
+<tr><td><code>drop_fr_deletion_history</code></td><td>Afnic monthly deletion history and retained deletion evidence for an exact name.</td></tr>
+<tr><td><code>drop_shortlist</code></td><td>Save and replay a shortlist with available registry evidence.</td></tr>
 </table>
 
 <h2 id="pricing">Pricing</h2>
-<div class="grid">
+<div class="grid pricing-grid">
 <div class="card"><h3>Scout</h3><div class="price">€0</div>
-<ul class="feat"><li>20 API calls/month</li><li>Yesterday's drops</li><li>History grades included</li></ul></div>
-<div class="card hl"><h3>Radar</h3><div class="price">€29</div><div class="per" style="color:#6b7c74;font-size:13px">per month</div>
-<ul class="feat"><li>1,000 calls/month</li><li>Full daily feed</li><li>Watchlists + email digests</li><li>Rich-grade filter</li></ul>
-<a class="btn" href="#" onclick="buy('radar');return false">Choose Radar</a></div>
-<div class="card"><h3>Desk</h3><div class="price">€99</div><div class="per" style="color:#6b7c74;font-size:13px">per month</div>
-<ul class="feat"><li>5,000 calls/month</li><li>DFS backlinks + spam score</li><li>Niche filters</li><li>Webhook alerts</li></ul>
-<a class="btn" href="#" onclick="buy('desk');return false">Choose Desk</a></div>
+<ul class="feat"><li>20 API calls/month</li><li>Latest source snapshot</li><li>Registry deletion evidence</li></ul></div>
+<div class="card"><h3>Starter</h3><div class="price">€9</div><div>per month</div>
+<ul class="feat"><li>500 calls/month</li><li>Latest source snapshot</li><li>Saved shortlists</li><li>Dated deletion replay</li></ul>
+<a class="btn" href="/pay/starter">Choose Starter</a></div>
+<div class="card hl"><h3>Builder</h3><div class="price">€19</div><div>per month</div>
+<ul class="feat"><li>1,500 calls/month</li><li>Latest source snapshot</li><li>Saved shortlists</li><li>Dated deletion replay</li></ul>
+<a class="btn" href="/pay/builder">Choose Builder</a></div>
+<div class="card"><h3>Pro</h3><div class="price">€49</div><div>per month</div>
+<ul class="feat"><li>5,000 calls/month</li><li>DFS backlinks + spam score</li><li>Niche filters</li></ul>
+<a class="btn" href="/pay/pro">Choose Pro</a></div>
 </div>
+<p>Need more capacity? <a href="mailto:support@market-insight-global.com">Contact us</a>.</p>
 
 <h2>Built for agents too</h2>
 <p>MCP tool manifest at <code>/.well-known/mcp-manifest.json</code> — agents autodiscover us.
-Quota errors are structured JSON with <code>upgrade_url</code>, not HTML error pages.</p>
+The manifest also lists .ee DNS delegation observations and archive evidence tools.</p>
 
 <footer>
-DropRadar · operated by Open Agents · support@consensus-protocol-v4.org<br>
-Data derived from public sources (Wayback Machine, public DNS, ExpiredDomains aggregation).
+DropRadar · operated by Open Agents · support@market-insight-global.com<br>
+Sources include NIC Chile, Afnic, Wayback Machine and <a href="https://ee-domains.sqroot.eu/">ee-domains by Ando Roots</a>, derived from the Estonian Internet Foundation zone file under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
 Not affiliated with those services. © 2026 Open Agents
+<br>
+<a href="https://serverdex.io/server/org-consensus-protocol-v4-drop-radar?utm_source=badge"><img src="https://serverdex.io/brand/badge.svg" alt="DropRadar listed on Serverdex" width="123" height="40" loading="lazy"></a>
 </footer>
 </main>
-<script>
-async function buy(t){const el=event.target;el.textContent='Redirecting…';
-const r=await fetch(`/checkout/${t}`,{method:'POST'});const j=await r.json();
-if(j.ok&&j.data.checkout_url)location.href=j.data.checkout_url;
-else{el.textContent='Retry';}}
-</script>
 </body>
 </html>
