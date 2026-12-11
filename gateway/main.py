@@ -22,6 +22,7 @@ from pathlib import Path
 from math import ceil
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.openapi.docs import get_redoc_html
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -68,7 +69,17 @@ def tag_domain(d: str):
     lab = d.lower().split(".")[0].replace("-", "")
     return [n for n, kws in NICHE_TAGS.items() if any(k in lab for k in kws)]
 
-app = FastAPI(title="DropRadar API", version="1.0.0", docs_url=None)
+app = FastAPI(title="DropRadar API", version="1.0.0", docs_url=None, redoc_url=None)
+
+
+async def redoc_html(request: Request) -> HTMLResponse:
+    root_path = request.scope.get("root_path", "").rstrip("/")
+    page = get_redoc_html(openapi_url=f"{root_path}{app.openapi_url}", title=f"{app.title} - ReDoc")
+    beacon = b'''<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "c953ea4a57cd4903836560399436d1d9"}'></script>'''
+    return HTMLResponse(page.body.replace(b"</head>", beacon + b"\n</head>", 1))
+
+
+app.add_route("/redoc", redoc_html, include_in_schema=False)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
 
 
