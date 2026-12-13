@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How to Backorder a Domain Name</title>
+<meta name="description" content="How to backorder a domain name: what a backorder is, the steps to place one, how to choose a service, and how to shortlist .cl and .fr targets first.">
+<link rel="canonical" href="https://consensus-protocol-v4.org/blog/backorder-a-domain-name">
+<meta name="robots" content="index,follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="DropRadar">
+<meta property="og:title" content="How to Backorder a Domain Name">
+<meta property="og:description" content="What a domain backorder is, how to place one, and how to pick targets before you do.">
+<meta property="og:url" content="https://consensus-protocol-v4.org/blog/backorder-a-domain-name">
+<meta property="og:image" content="https://consensus-protocol-v4.org/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/static/content.css">
+</head>
+<body>
+<header><div class="wrap head-row">
+<a class="logo" href="/">DomainDrop&nbsp;Radar</a>
+<nav><a href="/#pricing">Pricing</a><a href="/docs">Docs</a><a href="mailto:support@market-insight-global.com">Contact</a></nav>
+</div></header>
+
+<main class="wrap">
+<article>
+<h1>How to Backorder a Domain Name</h1>
+<p class="sub">To backorder a domain name, you ask a service to try to register it for you the moment it is deleted and becomes available again. You pick the name, choose a service that supports its extension, and place the order before the drop.</p>
+
+<h2>What a domain backorder is and how it works</h2>
+<p>A registered domain that is not renewed does not become free at once. For generic extensions such as .com, ICANN's <a href="https://www.icann.org/resources/pages/epp-status-codes-2014-06-16-en">EPP status code guide</a> describes the end of the path: the registrar asks the registry to delete the name, it sits in redemptionPeriod for 30 days, then in pendingDelete for about five more, and is then purged. After that it can be registered again under the registry's policies.</p>
+<p>The moment of deletion is the only moment a backorder cares about, and for country extensions the number of days leading up to it differs by registry.</p>
+<p>A backorder service watches for that moment and sends a registration request for you faster than you could by hand. If it wins the registration, the domain goes to your account. If it does not, you have lost nothing but the chance.</p>
+
+<section class="product-block">
+<div class="product-copy">
+<h2>Dated deletion lists from NIC Chile and Afnic</h2>
+<p>Read .cl and .fr deletion lists, replay retained snapshots and save a shortlist, over REST or MCP.</p>
+<a class="cta" href="/docs#get-access">Get a free API key</a>
+</div>
+<div class="product-visual">
+<p class="caption">Sample from NIC Chile, .cl deletion snapshot of December 2, 2026.</p>
+<pre>POST /v1/drops/cl-deletions
+{"snapshot_day":"2026-12-02","limit":1}
+
+{
+  "status": "replayed",
+  "source": {"publisher":"NIC Chile","snapshot_day":"2026-12-02"},
+  "items": [{"domain":"18etc.cl"}],
+  "next_cursor": "18etc.cl"
+}</pre>
+</div>
+</section>
+
+<h2>How to backorder a domain name</h2>
+<p>The screens differ per service, but the path is the same.</p>
+<ol>
+<li><strong>Confirm the exact name and its status.</strong> Run a registrar search or an RDAP lookup. Look for redemptionPeriod or pendingDelete, which mean the name is on its way out. A name with status ok is still held and may be renewed.</li>
+<li><strong>Choose a service that supports the name's extension.</strong> Not every service covers every extension.</li>
+<li><strong>Create an account and add a payment method.</strong> Most services need one before they accept an order.</li>
+<li><strong>Place the backorder for that exact name.</strong> Spell it as it will be registered, with no spaces or typos.</li>
+<li><strong>Wait for the drop and read the outcome.</strong> The service reports whether it caught the name. Check the domain appears in your account.</li>
+</ol>
+
+<h2>How to choose a backorder service</h2>
+<p>GoDaddy, Namecheap, Dynadot, SnapNames and DropCatch are well-known places to look. Whichever you consider, check these points before you pay.</p>
+<ul>
+<li><strong>Extension support.</strong> Does it accept orders for the extension you want?</li>
+<li><strong>When you are charged.</strong> Is the fee taken when you order, or only when the service catches the name?</li>
+<li><strong>Competing orders.</strong> What happens if several people backorder the same name, for example an auction between them?</li>
+<li><strong>Failed orders.</strong> What happens to your money if the name is renewed by its owner or someone else gets it?</li>
+<li><strong>Where the domain lands.</strong> Does it register in your account at that service, and can you transfer it out?</li>
+</ul>
+
+<h2>Find targets before you backorder (.cl and .fr)</h2>
+<p>A backorder is only worth placing on a name you have a reason to want. <a href="/docs#get-access">DropRadar</a> helps with that step for two registries. The <code>drop_cl_deletions</code> tool reads NIC Chile deletion snapshots, and <code>drop_fr_deletion_history</code> reads Afnic monthly deletion history. Both can return dated evidence for an exact name, and <code>drop_shortlist</code> saves the names you are weighing.</p>
+<p>A listed deletion does not confirm that a domain is available. Confirm each name with RDAP or a registrar lookup, then place the order with a service that supports that extension.</p>
+<p>A free key needs only an email address, with no card. See the <a href="/">DropRadar home page</a> for how it connects to Claude Code, Cursor and Claude Desktop.</p>
+
+<h2>Should you backorder a domain?</h2>
+<p>Only backorder a name you would also be happy to register normally.</p>
+
+<section class="faq">
+<h2>FAQ</h2>
+<h3>What does domain backorder mean?</h3>
+<p>It means placing an order with a service to register a domain the instant it is deleted from the registry. You do not own the name until the service registers it and it appears in your account.</p>
+<h3>Is a backorder guaranteed to succeed?</h3>
+<p>No. The owner can renew the name before it drops, and other services or buyers may be trying to catch it at the same time. Only one registration can win.</p>
+<h3>Can I backorder a domain that is not about to expire?</h3>
+<p>You can place the order, but nothing happens unless the name is deleted. A name with status ok may simply be renewed, so an early backorder can wait a long time or never fire.</p>
+<h3>How long does a backorder take?</h3>
+<p>It depends on when the registry deletes the name. For generic extensions the guide above puts roughly 35 days between a deletion request and the purge. Country registries set their own timing.</p>
+</section>
+
+<p><a class="cta" href="/docs#get-access">Get a free API key</a></p>
+</article>
+
+<footer>
+DropRadar · operated by Open Agents · support@market-insight-global.com<br>
+<a href="/terms">Terms</a> · <a href="/privacy">Privacy</a>
+</footer>
+</main>
+</body>
+</html>

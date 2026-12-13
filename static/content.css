@@ -36,7 +36,8 @@ footer{border-top:1px solid var(--line);margin-top:52px;padding:18px 0;color:#6b
 @media (min-width:540px) and (max-width:980px){.pricing-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:539px){.pricing-grid{grid-template-columns:minmax(0,1fr)}}
 
-main article{max-width:720px}
+main article{max-width:720px;margin:0 auto}
+main article .sub{margin-left:auto;margin-right:auto}
 main article h2{font-size:22px;margin:32px 0 8px}
 main article p,main article ul,main article ol{margin:12px 0}
 main article ul,main article ol{padding-left:24px}
