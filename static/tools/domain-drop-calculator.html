@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Domain Drop Calculator: Redemption to Drop Date</title>
+<meta name="description" content="Domain drop calculator: enter the date a domain entered redemption and get its redemption end, pending delete and drop dates, plus the stage it is in today.">
+<link rel="canonical" href="https://consensus-protocol-v4.org/tools/domain-drop-calculator">
+<meta name="robots" content="index,follow">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="DropRadar">
+<meta property="og:title" content="Domain Drop Calculator: Redemption to Drop Date">
+<meta property="og:description" content="Enter the date a domain entered redemption and see when it drops.">
+<meta property="og:url" content="https://consensus-protocol-v4.org/tools/domain-drop-calculator">
+<meta property="og:image" content="https://consensus-protocol-v4.org/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/static/content.css">
+</head>
+<body>
+<header><div class="wrap head-row">
+<a class="logo" href="/">DomainDrop&nbsp;Radar</a>
+<nav><a href="/#pricing">Pricing</a><a href="/docs">Docs</a><a href="mailto:support@market-insight-global.com">Contact</a></nav>
+</div></header>
+
+<main class="wrap tool-page">
+<h1>Domain Drop Calculator</h1>
+<p class="sub">Enter the date a domain entered redemption to see when it drops.</p>
+
+<section class="tool" aria-label="Domain drop calculator">
+<div class="tool-inputs">
+<label for="redemption-start">Redemption start date</label>
+<input type="date" id="redemption-start" name="redemption-start" required>
+<p class="field-note">The day the status changed to redemptionPeriod, found in a WHOIS or RDAP lookup.</p>
+<button type="button" id="calculate" class="cta">Calculate</button>
+</div>
+<div class="tool-result" id="result" aria-live="polite"></div>
+</section>
+<p class="basis">Rule: ICANN holds a domain in redemptionPeriod for 30 days, then purges it after five calendar days (<a href="https://www.icann.org/resources/pages/epp-status-codes-2014-06-16-en">ICANN, EPP status codes</a>). Dates count in UTC.</p>
+
+<section class="product-block">
+<div class="product-copy">
+<h2>DropRadar</h2>
+<p>Dated domain deletion lists from NIC Chile and Afnic. Read .cl and .fr deletion lists, replay retained snapshots, and save a shortlist.</p>
+<a class="cta" href="/">See DropRadar</a>
+</div>
+<div class="product-visual">
+<p class="caption">Sample from NIC Chile, .cl deletion snapshot of December 2, 2026.</p>
+<pre class="registration-example">POST /v1/drops/cl-deletions
+{"snapshot_day":"2026-12-02","limit":1}
+
+{
+  "status": "replayed",
+  "source": {"publisher":"NIC Chile","snapshot_day":"2026-12-02"},
+  "items": [{"domain":"18etc.cl"}],
+  "next_cursor": "18etc.cl"
+}</pre>
+</div>
+</section>
+
+<section class="faq">
+<h2>Questions</h2>
+<h3>Does a drop date mean the domain is available?</h3>
+<p>No. A deletion does not confirm that a name can be registered. Confirm with a registrar before you buy. <a href="/">DropRadar</a> lists dated registry deletions as evidence, not as availability.</p></section>
+
+<footer>
+DropRadar · operated by Open Agents · support@market-insight-global.com<br>
+<a href="/terms">Terms</a> · <a href="/privacy">Privacy</a>
+</footer>
+</main>
+<script src="/tools/domain-drop-calculator.js" defer></script>
+</body>
+</html>
