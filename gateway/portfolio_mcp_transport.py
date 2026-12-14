@@ -81,7 +81,15 @@ def _proxy(base_url: str, path: str, token: str, payload: dict | None = None,
         public_code = codes.get(error.code, "tool_unavailable")
         details = None
         with error:
-            if error.code == 429:
+            if error.code == 403:
+                try:
+                    detail = json.loads(error.read(4096)).get("detail")
+                    if isinstance(detail, dict) and detail.get("error") == "plan_required":
+                        public_code = "plan_required"
+                        details = {name: detail[name] for name in ("error", "required_plan", "message", "upgrade")}
+                except (AttributeError, KeyError, OSError, ValueError):
+                    pass
+            elif error.code == 429:
                 try:
                     detail = json.loads(error.read(4096)).get("detail")
                     if isinstance(detail, dict) and detail.get("error") == "quota_exceeded":
@@ -321,6 +329,11 @@ def build_mcp_router(server_name: str, server_version: str, instructions: str,
                 return None
             result = response.get("result", {})
             structured = result.pop("structuredContent", None) if result.get("isError") is False else None
+            if result.get("isError") and result.get("structuredContent", {}).get("error") == "plan_required":
+                # A batch keeps its transport status and reports denials per entry.
+                result["structuredContent"]["status"] = 403
+                if not isinstance(body, list):
+                    request.state.plan_denied = True
             rendered = JSONResponse(response)
             if len(rendered.body) <= limit:
                 if structured is not None:
@@ -360,7 +373,8 @@ def build_mcp_router(server_name: str, server_version: str, instructions: str,
                 and isinstance(body.get("params"), dict)
             ) else protocol
             legacy_session = negotiated in (None, LEGACY_PROTOCOL_VERSION) and "text/event-stream" in accept
-            response = Response(reply, media_type="application/json",
+            response = Response(reply, status_code=403 if getattr(request.state, "plan_denied", False) else 200,
+                                media_type="application/json",
                                 headers={"Mcp-Session-Id": "oa-shared"} if legacy_session else None)
         if events:
             await asyncio.to_thread(portfolio_stats.record, events)

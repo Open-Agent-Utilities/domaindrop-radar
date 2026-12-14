@@ -14,7 +14,7 @@
   "tools": [
     {
       "name": "drop_cl_deletions",
-      "description": "Read or replay a daily .cl registry-deletion snapshot. Look up one exact name for separately dated registration evidence.",
+      "description": "Read or replay a daily .cl registry-deletion snapshot. Look up one exact name for separately dated registration evidence. Older lists require Starter or above. Scout includes latest pages and exact lookups.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -104,7 +104,7 @@
     },
     {
       "name": "drop_inventory_replay",
-      "description": "Resume daily .cl registry-deletion candidates across snapshots with one caller-owned cursor.",
+      "description": "Resume daily .cl registry-deletion candidates across snapshots with one caller-owned cursor. Older snapshots require Starter or above. Scout includes latest pages.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -169,7 +169,7 @@
     },
     {
       "name": "drop_fr_deletion_history",
-      "description": "Read attributed .fr registry deletion history by month or look up one exact domain across all retained months.",
+      "description": "Read attributed .fr registry deletion history by month or look up one exact domain across all retained months. Older lists require Starter or above. Scout includes latest pages and exact searches including all_months.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -261,7 +261,7 @@
     },
     {
       "name": "drop_search",
-      "description": "Search sourced candidates by niche and archive grade. Continue with source.snapshot_id and next_cursor.",
+      "description": "Search sourced candidates by niche and archive grade. Continue with source.snapshot_id and next_cursor. Niche filtering requires Pro.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -336,7 +336,7 @@
     },
     {
       "name": "drop_shortlist",
-      "description": "Save, resume or delete an owned shortlist. Resume includes NIC Chile registration evidence for exact .cl names and retained Afnic deletions for .fr.",
+      "description": "Save, resume or delete an owned shortlist. Resume includes NIC Chile registration evidence for exact .cl names and retained Afnic deletions for .fr. Saving requires Starter or above. All plans can resume and delete owned lists.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -701,13 +701,22 @@
     },
     {
       "name": "drop_grade",
-      "description": "Check registry evidence and archive history for one exact domain",
+      "description": "Check registry evidence and archive history for one exact domain. Set deep=1 for backlinks and spam score (Pro).",
       "inputSchema": {
         "type": "object",
         "properties": {
           "domain": {
             "type": "string",
             "description": "DNS hostname without a scheme, port or path, e.g. example.com."
+          },
+          "deep": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "default": 0,
+            "description": "Set to 1 for Pro backlinks and spam score."
           }
         },
         "required": [

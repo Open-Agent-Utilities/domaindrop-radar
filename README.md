@@ -39,4 +39,11 @@ Operated by Open Agents · contact: 6neonedge9@gmail.com
 
 The live source covers dated .ee DNS delegation removals. [Ando Roots, ee-domains](https://ee-domains.sqroot.eu/) publishes differences from the [Estonian Internet Foundation zone file](https://www.internet.ee/domains/ee-zone-file) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Published rows are validated, capped direct second-level names. They do not establish registry deletion or purchase availability.
 
+### Plan access on REST and MCP
+
+Scout can page through the latest .cl and .fr lists, check one exact domain (including .fr `all_months`), and resume or delete owned shortlists.
+Starter, Builder and Pro can also save shortlists and replay older .cl snapshots or .fr archives, including via cursors.
+Pro adds niche filtering and `deep=1` for backlinks and spam score on domain reports and `drop_grade`. Legacy Radar and Desk keep these features.
+A plan denial returns 403 with the required plan and [pricing](https://consensus-protocol-v4.org/#pricing) and costs no call.
+
 Use `drop_recent`, `drop_source_replay`, `drop_search`, `drop_grade` and `drop_shortlist` with the product key. See the [live source and shortlist guide](https://consensus-protocol-v4.org/docs#source-and-shortlist).

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import closing
+from contextlib import asynccontextmanager, closing, suppress
 import hashlib
 from http import client as http_client
 import json
@@ -69,7 +69,31 @@ def tag_domain(d: str):
     lab = d.lower().split(".")[0].replace("-", "")
     return [n for n, kws in NICHE_TAGS.items() if any(k in lab for k in kws)]
 
-app = FastAPI(title="DropRadar API", version="1.0.0", docs_url=None, redoc_url=None)
+async def poll_zone():
+    # Use the same interprocess lock, lease and cooldown as on-demand refreshes.
+    while True:
+        try:
+            await request_empty_refresh()
+        except Exception as error:
+            print(f"[zone poll] {type(error).__name__}", flush=True)
+        await asyncio.sleep(zone_feed.COOLDOWN)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    if not _ZONE_FEED_ENABLED:
+        yield
+        return
+    worker = asyncio.create_task(poll_zone())
+    try:
+        yield
+    finally:
+        worker.cancel()
+        with suppress(asyncio.CancelledError):
+            await worker
+
+
+app = FastAPI(lifespan=lifespan, title="DropRadar API", version="1.0.0", docs_url=None, redoc_url=None)
 
 
 async def redoc_html(request: Request) -> HTMLResponse:
@@ -186,6 +210,24 @@ def invoice_seen(ext):
     return conn().execute("SELECT 1 FROM invoices WHERE external_id=?", (ext,)).fetchone() is not None
 
 # --------------------------- auth ----------------------------------------
+def require_plan(row, minimum):
+    tier = row["tier"]
+    if tier in ("pro", "radar", "desk") or (minimum == "Starter" and tier in ("starter", "builder")):
+        return
+    raise HTTPException(403, detail={
+        "error": "plan_required", "required_plan": minimum,
+        "message": f"This feature requires {minimum}.",
+        "upgrade": "https://consensus-protocol-v4.org/#pricing",
+    })
+
+
+async def check_cl_replay(row, day):
+    if row["tier"] == "free" and day:
+        latest, _ = await asyncio.to_thread(cl_deletions.page, BASE_DIR / "data", cl_deletions.Request(), 1)
+        if day != (latest["source"] or {}).get("snapshot_day"):
+            require_plan(row, "Starter")
+
+
 async def auth_dep(request: Request, authorization: str | None = Header(default=None)):
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(401, detail={"error": "missing_api_key", **_KEY_SIGNUP_HELP})
@@ -518,32 +560,47 @@ async def drops_today(request: Request, limit: int = 20, snapshot_id: int | None
                     "retry_after_seconds": retry_after}, upstream_sources.ee_state(source, refresh_status))
 
 
-@app.post("/v1/drops/replay", description=cl_inventory.DESCRIPTION)
-async def cl_inventory_page(request: Request, body: cl_inventory.Request, authpair: tuple = Depends(auth_dep)):
-    row, _ = authpair
-    if not _feed_budget.spend(row["key_hash"]):
+async def deletion_access(authpair: tuple = Depends(auth_dep)):
+    # Reserve before archive I/O. Only the resolved page tells us whether a
+    # continuation is still current, so return its slot on a plan denial.
+    owner = authpair[0]["key_hash"]
+    stamp = _feed_budget.reserve(owner)
+    if stamp is None:
         raise HTTPException(429, detail="Too many feed reads. Retry in a minute.", headers={"Retry-After": "60"})
+    try:
+        yield authpair
+    except HTTPException as error:
+        if error.status_code == 403 and isinstance(error.detail, dict) and error.detail.get("error") == "plan_required":
+            _feed_budget.release(owner, stamp)
+        raise
+
+
+@app.post("/v1/drops/replay", description=cl_inventory.DESCRIPTION)
+async def cl_inventory_page(request: Request, body: cl_inventory.Request, authpair: tuple = Depends(deletion_access)):
+    row, _ = authpair
     try:
         result = await asyncio.to_thread(cl_inventory.page, BASE_DIR / "data", body, row["key_hash"],
                                          _INGEST_TOKEN.encode(), cl_deletions.PAGE_SIZE)
     except ValueError as error:
         raise HTTPException(400, detail={"error": "invalid_inventory_cursor", "message": str(error)}) from None
+    if body.cursor:
+        await check_cl_replay(row, result["snapshot_day"])
     if result["items"]:
         request.state.dr_key = row
     return feed_ok(result, upstream_sources.cl_state(BASE_DIR / "data", result["source"], retained=body.cursor is not None))
 
 
 @app.post("/v1/drops/cl-deletions", description=cl_deletions.DESCRIPTION)
-async def cl_deletion_page(request: Request, body: cl_deletions.Request, authpair: tuple = Depends(auth_dep)):
+async def cl_deletion_page(request: Request, body: cl_deletions.Request, authpair: tuple = Depends(deletion_access)):
     row, _ = authpair
-    if not _feed_budget.spend(row["key_hash"]):
-        raise HTTPException(429, detail="Too many feed reads. Retry in a minute.", headers={"Retry-After": "60"})
     try:
         result, exact = await asyncio.to_thread(cl_deletions.page, BASE_DIR / "data", body, body.limit)
     except cl_deletions.SnapshotNotFound as error:
         raise HTTPException(404, detail={"error": "snapshot_not_found"}) from error
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
+    if not exact:
+        await check_cl_replay(row, body.snapshot_day)
     registration = None
     if exact:
         evidence = (await asyncio.to_thread(_registration.collect, [exact], include_cl=True))[exact]
@@ -559,10 +616,8 @@ async def cl_deletion_page(request: Request, body: cl_deletions.Request, authpai
 
 
 @app.post("/v1/drops/fr-deletion-history", description=fr_deletion_history.DESCRIPTION)
-async def fr_deletions(request: Request, body: fr_deletion_history.Request, authpair: tuple = Depends(auth_dep)):
+async def fr_deletions(request: Request, body: fr_deletion_history.Request, authpair: tuple = Depends(deletion_access)):
     row, _ = authpair
-    if not _feed_budget.spend(row["key_hash"]):
-        raise HTTPException(429, detail="Too many feed reads. Retry in a minute.", headers={"Retry-After": "60"})
     limit = min(body.limit, 10 if row["tier"] == "free" else 50)
     try:
         history, exact = await asyncio.to_thread(fr_deletion_history.page, BASE_DIR / "data", body, limit)
@@ -570,6 +625,12 @@ async def fr_deletions(request: Request, body: fr_deletion_history.Request, auth
         raise HTTPException(404, detail={"error": "archive_month_unavailable"}) from error
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
+    # Both current and legacy cursors can select an archive without archive_month.
+    if row["tier"] == "free" and history and not exact and (body.archive_month or body.after):
+        latest, _ = await asyncio.to_thread(fr_deletion_history.page, BASE_DIR / "data",
+                                            fr_deletion_history.Request(), 1)
+        if not latest or history["source"]["archive_month"] != latest["source"]["archive_month"]:
+            require_plan(row, "Starter")
     state = upstream_sources.fr_state(BASE_DIR / "data", history, retained=bool(body.archive_month or body.after))
     if history is None:
         if body.archive_month or body.after or body.all_months:
@@ -594,6 +655,8 @@ async def drops_search(request: Request, niche: str = "", min_grade: str = "OK",
                        snapshot_id: int | None = None, after: str = "",
                        authpair: tuple = Depends(auth_dep)):
     row,_=authpair
+    if niche.strip():
+        require_plan(row, "Pro")
     if not _feed_budget.spend(row["key_hash"]):
         raise HTTPException(429, detail="Too many feed reads. Retry in a minute.", headers={"Retry-After":"60"})
     niche,min_grade=niche.strip().lower(),min_grade.upper()
@@ -627,8 +690,10 @@ async def domain_report(request: Request, domain: str, deep: int = 0, authpair: 
         domain = registration_evidence.domain_name(domain)
     except ValueError as error:
         raise HTTPException(400, detail=str(error)) from None
+    if deep:
+        require_plan(row, "Pro")
     request.state.dr_key = row
-    deep = bool(deep) and row["tier"] != "free"
+    deep = bool(deep)
     data = await asyncio.get_running_loop().run_in_executor(None, enrich, domain, deep)
     return ok(data)
 
@@ -774,8 +839,8 @@ def docs(): return (STATIC / "dropradar_docs.html").read_text()
 # ---- MCP streamable-HTTP transport (/mcp and /v1/mcp) ----
 import sys as _sys
 _sys.path.insert(0, str(_RUNTIME))
-from mcp_transport import ToolProxyError, _proxy, email_signup_help, format_tool_path
-from portfolio_mcp_transport import build_mcp_router
+from mcp_transport import ToolProxyError, email_signup_help, format_tool_path
+from portfolio_mcp_transport import _proxy, build_mcp_router
 from _shared_mirror import monthly_quota
 
 
@@ -785,13 +850,13 @@ _MCP_NAME, _MCP_VER, _MCP_DESC = ('drop-radar', '1.12.8', 'Dated domain discover
 from _shared_mirror import candidate_intake
 
 _MCP_TOOL_TABLE = [
-    {"name": "drop_cl_deletions", "description": cl_deletions.DESCRIPTION, "method": "POST",
+    {"name": "drop_cl_deletions", "description": cl_deletions.DESCRIPTION + " Older lists require Starter or above. Scout includes latest pages and exact lookups.", "method": "POST",
      "path": "/v1/drops/cl-deletions", "schema": cl_deletions.SCHEMA, "body": True},
-    {"name": "drop_inventory_replay", "description": cl_inventory.DESCRIPTION, "method": "POST",
+    {"name": "drop_inventory_replay", "description": cl_inventory.DESCRIPTION + " Older snapshots require Starter or above. Scout includes latest pages.", "method": "POST",
      "path": "/v1/drops/replay", "schema": cl_inventory.SCHEMA, "body": True},
-    {"name": "drop_fr_deletion_history", "description": fr_deletion_history.DESCRIPTION, "method": "POST",
+    {"name": "drop_fr_deletion_history", "description": fr_deletion_history.DESCRIPTION + " Older lists require Starter or above. Scout includes latest pages and exact searches including all_months.", "method": "POST",
      "path": "/v1/drops/fr-deletion-history", "schema": fr_deletion_history.SCHEMA, "body": True},
-    {"name":"drop_search","description":"Search sourced candidates by niche and archive grade. Continue with source.snapshot_id and next_cursor.",
+    {"name":"drop_search","description":"Search sourced candidates by niche and archive grade. Continue with source.snapshot_id and next_cursor. Niche filtering requires Pro.",
      "method":"GET","path":"/v1/drops/search?niche={niche}&min_grade={min_grade}&limit={limit}","body":None,
      "schema":{"type":"object","additionalProperties":False,"properties":{
          "niche":{"type":"string","maxLength":30,"default":""},
@@ -799,7 +864,7 @@ _MCP_TOOL_TABLE = [
          "limit":{"type":"integer","minimum":1,"maximum":100,"default":10},
          "snapshot_id":{"type":"integer","minimum":1,"maximum":9999999999},
          "after":{"type":"string","maxLength":254}}}},
-    {"name":"drop_shortlist","description":"Save, resume or delete an owned shortlist. Resume includes NIC Chile registration evidence for exact .cl names and retained Afnic deletions for .fr.",
+    {"name":"drop_shortlist","description":"Save, resume or delete an owned shortlist. Resume includes NIC Chile registration evidence for exact .cl names and retained Afnic deletions for .fr. Saving requires Starter or above. All plans can resume and delete owned lists.",
      "method":"POST","path":"/v1/drops/shortlist","schema":shortlist.SCHEMA,"body":True},
     {"name":"drop_source_replay","description":"Replay a retained, dated DropRadar source snapshot by ID.",
      "method":"GET","path":"/v1/drops/today?snapshot_id={snapshot_id}&limit={limit}&after={after}","body":None,
@@ -810,8 +875,8 @@ _MCP_TOOL_TABLE = [
      "path": "/v1/drops/candidate-review", "schema": candidate_intake.SCHEMA, "body": True},
     {"name": 'drop_recent', "description": 'Recent .ee DNS delegation removals. Check source freshness and refresh status before using results.', "method": 'GET', "path": '/v1/drops/today?limit={limit}',
      "schema": {'type': 'object', 'properties': {'limit': {'type': 'integer', 'default': 20, 'minimum': 1, 'maximum': 100}}}, "body": None},
-    {"name": 'drop_grade', "description": 'Check registry evidence and archive history for one exact domain', "method": 'GET', "path": '/v1/domain/{domain}/report',
-     "schema": {'type': 'object', 'properties': {'domain': {'type': 'string'}}, 'required': ['domain']}, "body": None},
+    {"name": 'drop_grade', "description": 'Check registry evidence and archive history for one exact domain. Set deep=1 for backlinks and spam score (Pro).', "method": 'GET', "path": '/v1/domain/{domain}/report?deep={deep}',
+     "schema": {'type': 'object', 'properties': {'domain': {'type': 'string'}, 'deep': {'type': 'integer', 'enum': [0, 1], 'default': 0}}, 'required': ['domain']}, "body": None},
 ]
 
 def _mcp_handler(tool, args, caller_key):
@@ -900,6 +965,8 @@ def drops_candidate_review(request: Request, body: candidate_intake.Request, aut
 @app.post("/v1/drops/shortlist")
 def drops_shortlist(request: Request, body: shortlist.Request, authpair: tuple = Depends(auth_dep)):
     row, _ = authpair
+    if body.action == "save":
+        require_plan(row, "Starter")
     try:
         result = shortlist.operation(conn,row["key_hash"],body)
     except ValueError as error:

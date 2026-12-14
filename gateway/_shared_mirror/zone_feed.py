@@ -172,6 +172,9 @@ class ReadBudget:
         self.by_owner = defaultdict(deque)
 
     def spend(self, owner):
+        return self.reserve(owner) is not None
+
+    def reserve(self, owner):
         now=time.monotonic()
         for queue in (self.all,*self.by_owner.values()):
             while queue and now-queue[0]>=60:
@@ -179,7 +182,14 @@ class ReadBudget:
         self.by_owner=defaultdict(deque,{key:queue for key,queue in self.by_owner.items() if queue})
         own=self.by_owner[owner]
         if len(own)>=8 or len(self.all)>=60:
-            return False
+            return None
         own.append(now)
         self.all.append(now)
-        return True
+        return now
+
+    def release(self, owner, stamp):
+        # The reservation may already have expired during a slow read.
+        queue = self.by_owner.get(owner)
+        if queue and stamp in queue:
+            queue.remove(stamp)
+            self.all.remove(stamp)
