@@ -38,11 +38,11 @@
 <section class="product-block">
 <div class="product-copy">
 <h2>Dated deletion lists from NIC Chile and Afnic</h2>
-<p>Read .cl and .fr deletion lists, replay retained snapshots and save a shortlist, over REST or MCP.</p>
+<p>Read the latest .cl and .fr deletion lists on a free key. Starter and above add dated replay and saved shortlists.</p>
 <a class="cta" href="/docs#get-access">Get a free API key</a>
 </div>
 <div class="product-visual">
-<p class="caption">Sample from NIC Chile, .cl deletion snapshot of December 2, 2026.</p>
+<p class="caption">Sample from NIC Chile, .cl deletion snapshot of December 2, 2026. Replaying a dated snapshot needs Starter or above. On a free key, send <code>{}</code> for the latest list.</p>
 <pre>POST /v1/drops/cl-deletions
 {"snapshot_day":"2026-12-02","limit":1}
 
@@ -58,7 +58,7 @@
 <h2>How to backorder a domain name</h2>
 <p>The screens differ per service, but the path is the same.</p>
 <ol>
-<li><strong>Confirm the exact name and its status.</strong> Run a registrar search or an RDAP lookup. Look for redemptionPeriod or pendingDelete, which mean the name is on its way out. A name with status ok is still held and may be renewed.</li>
+<li><strong>Confirm the exact name and its status.</strong> Run a registrar search or an RDAP lookup. Look for <code>redemption period</code> or <code>pending delete</code>, which mean the name is on its way out. A name with status <code>active</code> is still held and may be renewed.</li>
 <li><strong>Choose a service that supports the name's extension.</strong> Not every service covers every extension.</li>
 <li><strong>Create an account and add a payment method.</strong> Most services need one before they accept an order.</li>
 <li><strong>Place the backorder for that exact name.</strong> Spell it as it will be registered, with no spaces or typos.</li>
@@ -77,7 +77,7 @@
 
 <h2>Find targets before you backorder (.cl and .fr)</h2>
 <p>If you plan to resell the name, use the <a href="/blog/domain-flipping">domain flipping guide</a> to check its history and identify potential buyers before you bid.</p>
-<p>A backorder is only worth placing on a name you have a reason to want. <a href="/docs#get-access">DropRadar</a> helps with that step for two registries. The <code>drop_cl_deletions</code> tool reads NIC Chile deletion snapshots, and <code>drop_fr_deletion_history</code> reads Afnic monthly deletion history. Both can return dated evidence for an exact name, and <code>drop_shortlist</code> saves the names you are weighing.</p>
+<p>A backorder is only worth placing on a name you have a reason to want. <a href="/docs#get-access">DropRadar</a> helps with that step for two registries. The <code>drop_cl_deletions</code> tool reads NIC Chile deletion snapshots, and <code>drop_fr_deletion_history</code> reads Afnic monthly deletion history. Both can return dated evidence for an exact name, and on Starter or above <code>drop_shortlist</code> saves the names you are weighing.</p>
 <p>A listed deletion does not confirm that a domain is available. Confirm each name with RDAP or a registrar lookup, then place the order with a service that supports that extension.</p>
 <p>A free key needs only an email address, with no card. See the <a href="/">DropRadar home page</a> for how it connects to Claude Code, Cursor and Claude Desktop.</p>
 

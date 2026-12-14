@@ -40,11 +40,11 @@
 <section class="product-block">
 <div class="product-copy">
 <h2>Dated deletion lists from NIC Chile and Afnic</h2>
-<p>Read .cl and .fr deletion lists, replay retained snapshots and save a shortlist, over REST or MCP.</p>
+<p>Read the latest .cl and .fr deletion lists on a free key. Starter and above add dated replay and saved shortlists.</p>
 <a class="cta" href="/docs#get-access">Get a free API key</a>
 </div>
 <div class="product-visual">
-<p class="caption">NIC Chile deletion snapshot retrieved on December 2, 2026. Replace YOUR_KEY with your API key.</p>
+<p class="caption">NIC Chile deletion snapshot retrieved on December 2, 2026. Replace YOUR_KEY with your API key. Replaying a dated snapshot needs Starter or above. On a free key, send <code>{}</code> for the latest list.</p>
 <pre>POST /v1/drops/cl-deletions
 Authorization: Bearer YOUR_KEY
 Content-Type: application/json
@@ -72,11 +72,11 @@ Content-Type: application/json
 <p>Follow the <a href="/">DropRadar</a> setup instructions for Claude Code, Cursor or Claude Desktop. Once connected, choose a feed by extension.</p>
 <p>On Scout, copy names from the latest snapshot into your own list. <a href="/#pricing">Paid plans</a> add dated deletion replay and saved shortlists.</p>
 <ul>
-<li><strong>Chile (.cl).</strong> Call <code>drop_cl_deletions</code> with <code>{}</code> for the latest NIC Chile snapshot. To get the next page of the December 2 sample, pass <code>2026-12-02</code> as <code>snapshot_day</code> and <code>18etc.cl</code> as <code>after</code>.</li>
+<li><strong>Chile (.cl).</strong> Call <code>drop_cl_deletions</code> with <code>{}</code> for the latest NIC Chile snapshot. To get the next page, send the <code>snapshot_day</code> you received, with <code>next_cursor</code> as <code>after</code>.</li>
 <li><strong>France (.fr).</strong> Call <code>drop_fr_deletion_history</code> with <code>{}</code> for Afnic's latest monthly archive. For a name you recognize, supply <code>domain</code> and set <code>all_months</code> to <code>true</code> to check for earlier deletions.</li>
 <li><strong>Estonia (.ee).</strong> On Pro, use <code>drop_search</code> with a niche such as <code>coffee</code> and read the <code>matches</code> list. This feed records removals of DNS delegations. A name can disappear from the zone while someone still holds the registration.</li>
 </ul>
-<p>To save a shortlist, call <code>drop_shortlist</code> with <code>{"action":"save","domains":["18etc.cl"]}</code>, substituting your candidates. Keep the returned ID. Use the same key and that ID with the <code>resume</code> action to refresh registration evidence before you buy.</p>
+<p>To save a shortlist on Starter or above, call <code>drop_shortlist</code> with <code>{"action":"save","domains":["18etc.cl"]}</code>, substituting your candidates. Keep the returned ID. Use the same key and that ID with the <code>resume</code> action to refresh registration evidence before you buy.</p>
 
 <h2>How to check a dropped domain's history</h2>
 <p>Call <code>drop_grade</code> with the exact domain. In <code>cdx</code>, read the archive grade alongside <code>years_span</code>. Compare the number of sampled captures (<code>capture_rows</code>) with the number that returned HTTP 200 (<code>ok200</code>). A long span with few captures leaves much of the site's history unknown.</p>
