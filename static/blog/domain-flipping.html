@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Domain Flipping: Sourcing Dropped Domains to Resell</title>
+<meta name="description" content="Learn how domain flipping works, where to find dropped domains, how to check their history and availability, and how to list a name for resale.">
+<link rel="canonical" href="https://consensus-protocol-v4.org/blog/domain-flipping">
+<meta name="robots" content="index,follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="DropRadar">
+<meta property="og:title" content="Domain Flipping: Sourcing Dropped Domains to Resell">
+<meta property="og:description" content="Learn how domain flipping works, where to find dropped domains, how to check their history and availability, and how to list a name for resale.">
+<meta property="og:url" content="https://consensus-protocol-v4.org/blog/domain-flipping">
+<meta property="og:image" content="https://consensus-protocol-v4.org/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/static/content.css">
+</head>
+<body>
+<header><div class="wrap head-row">
+<a class="logo" href="/">DomainDrop Radar</a>
+<nav><a href="/#pricing">Pricing</a><a href="/docs">Docs</a><a href="mailto:support@market-insight-global.com">Contact</a></nav>
+</div></header>
+
+<main class="wrap">
+<article>
+<h1>Domain Flipping: Sourcing Dropped Domains to Resell</h1>
+<p class="sub">Domain flipping means buying a domain name to resell it for more than you spend acquiring, renewing and selling it. Before you bid, use completed sales of similar names to decide how much you can afford to pay.</p>
+
+<h2>What is domain flipping?</h2>
+<p>Start with a buyer in mind. For a generic phrase like “bike rentals,” a rental shop could use the name for bookings and a travel guide could use it for a directory. Try the same test with each name you find. If the only plausible buyer is the previous owner, pass.</p>
+<p>A dropped domain is a name the registry has deleted. Use <a href="/docs">DropRadar</a> to find those names and check what used to be on them.</p>
+<p>Compare recent sales in the same extension and language with a similar word count. Record each sale's date, venue and final price. Exclude asking prices and deals that included a website, then estimate resale value from the low end of the closest matches.</p>
+<p>To set your bid ceiling, subtract selling fees, expected <a href="https://www.dynadot.com/domain/prices">renewal costs</a> and your target profit from that estimate. Deduct any purchase fees charged on top of the bid.</p>
+<p><strong>Example before tax.</strong> <a href="https://sedo.com/us/what-we-offer/price-list/">Sedo charges 15% commission</a> on a Make Offer sale directly through its marketplace, with no minimum fee for .fr. From a €1,000 resale estimate, subtract €150 commission, €20 for renewal and €500 target profit for a <strong>€330 bid ceiling</strong>. If you pay €300 total and sell for €1,000, your net profit is €1,000 − €150 − €20 − €300 = <strong>€530</strong>.</p>
+
+<section class="product-block">
+<div class="product-copy">
+<h2>Dated deletion lists from NIC Chile and Afnic</h2>
+<p>Read .cl and .fr deletion lists, replay retained snapshots and save a shortlist, over REST or MCP.</p>
+<a class="cta" href="/docs#get-access">Get a free API key</a>
+</div>
+<div class="product-visual">
+<p class="caption">NIC Chile deletion snapshot retrieved on December 2, 2026. Replace YOUR_KEY with your API key.</p>
+<pre>POST /v1/drops/cl-deletions
+Authorization: Bearer YOUR_KEY
+Content-Type: application/json
+
+{
+  "snapshot_day": "2026-12-02",
+  "limit": 1
+}</pre>
+<p class="caption">Selected fields from the response's <code>data</code> object. The full response contains <code>ok</code>, <code>data</code> and <code>meta</code>.</p>
+<pre>{
+  "status": "replayed",
+  "source": {
+    "publisher": "NIC Chile",
+    "snapshot_day":"2026-12-02"
+  },
+  "items": [
+    {"domain":"18etc.cl"}
+  ],
+  "next_cursor": "18etc.cl"
+}</pre>
+</div>
+</section>
+
+<h2>How to find domains to flip</h2>
+<p>Follow the <a href="/">DropRadar</a> setup instructions for Claude Code, Cursor or Claude Desktop. Once connected, choose a feed by extension.</p>
+<p>On Scout, copy names from the latest snapshot into your own list. <a href="/#pricing">Paid plans</a> add dated deletion replay and saved shortlists.</p>
+<ul>
+<li><strong>Chile (.cl).</strong> Call <code>drop_cl_deletions</code> with <code>{}</code> for the latest NIC Chile snapshot. To get the next page of the December 2 sample, pass <code>2026-12-02</code> as <code>snapshot_day</code> and <code>18etc.cl</code> as <code>after</code>.</li>
+<li><strong>France (.fr).</strong> Call <code>drop_fr_deletion_history</code> with <code>{}</code> for Afnic's latest monthly archive. For a name you recognize, supply <code>domain</code> and set <code>all_months</code> to <code>true</code> to check for earlier deletions.</li>
+<li><strong>Estonia (.ee).</strong> On Pro, use <code>drop_search</code> with a niche such as <code>coffee</code> and read the <code>matches</code> list. This feed records removals of DNS delegations. A name can disappear from the zone while someone still holds the registration.</li>
+</ul>
+<p>To save a shortlist, call <code>drop_shortlist</code> with <code>{"action":"save","domains":["18etc.cl"]}</code>, substituting your candidates. Keep the returned ID. Use the same key and that ID with the <code>resume</code> action to refresh registration evidence before you buy.</p>
+
+<h2>How to check a dropped domain's history</h2>
+<p>Call <code>drop_grade</code> with the exact domain. In <code>cdx</code>, read the archive grade alongside <code>years_span</code>. Compare the number of sampled captures (<code>capture_rows</code>) with the number that returned HTTP 200 (<code>ok200</code>). A long span with few captures leaves much of the site's history unknown.</p>
+<p>Open the earliest and latest captures in the Wayback Machine. If the topic changed, check the intervening years before you describe the site's history to a buyer.</p>
+<p>For a year-by-year check, <a href="https://github.com/internetarchive/wayback/tree/master/wayback-cdx-server">Wayback CDX</a> with <code>collapse=timestamp:4</code> returns the first capture of the exact URL in each year on record. A dash means no HTTP status was recorded. Add <code>&amp;filter=statuscode:200</code> to keep only HTTP 200 captures.</p>
+<p>On Pro, request backlink and spam metrics separately with <code>GET /v1/domain/{domain}/report?deep=1</code>.</p>
+
+<h2>How to check whether a domain is available</h2>
+<p>A deletion record tells you what happened on a particular date. Look up the exact name using the registry's <a href="https://www.icann.org/en/contracted-parties/registry-operators/resources/registration-data-access-protocol">Registration Data Access Protocol (RDAP)</a> service where available. Read the <a href="https://www.rfc-editor.org/rfc/rfc8056.html">RDAP status values</a> together.</p>
+<ul>
+<li><code>active</code> means the name is registered.</li>
+<li><code>redemption period</code> means the current holder can still restore it.</li>
+<li><code>pending delete</code> on its own means the registry is preparing to remove it. Check for an accompanying redemption or restoration status before counting down.</li>
+</ul>
+<p>Use the <a href="/tools/domain-drop-calculator">domain drop calculator</a> only for registries that follow <a href="https://www.icann.org/resources/pages/epp-status-codes-2014-06-16-en">ICANN's schedule of 30 days in redemption followed by five calendar days</a>. Enter the date redemption began. For .cl and .fr, check directly with a registrar. Always confirm availability with a registrar before buying, even if a lookup finds no record.</p>
+
+<p>Under <a href="https://www.afnic.fr/en/domain-names-and-support/faq-the-answers-to-your-questions/">Afnic's eligibility rules</a>, you can register a .fr domain if you live in the European Union, Iceland, Liechtenstein, Norway or Switzerland. An organization qualifies if its registered office or main place of business is in one of those countries.</p>
+<p>Before you bid, backorder or register a name, check for identical or similar trademarks in your target market. Where <a href="https://www.icann.org/en/contracted-parties/consensus-policies/uniform-domain-name-dispute-resolution-policy/uniform-domain-name-dispute-resolution-policy-25-02-2012-en">ICANN's dispute policy</a> applies, acquiring a domain primarily to sell it to a trademark owner for more than your documented costs can be evidence of bad faith. If the rights are unclear, ask a trademark lawyer before registering the name.</p>
+<p>For an available name, pay the registrar's fee to register it by hand. For a future drop, you can <a href="/blog/backorder-a-domain-name">backorder the domain</a> through a service that tries to register it for you. A backorder can cost more, so stick to your bid ceiling if competing orders trigger an auction.</p>
+
+<h2>Where to sell a domain name</h2>
+<p>Once the domain is in your account, there are four common routes.</p>
+<ol>
+<li><strong>Marketplace listing.</strong> Add the domain to <a href="https://sedo.com/us/sell-domains/">Sedo</a>. Choose Buy Now for a fixed price or Make Offer to negotiate.</li>
+<li><strong>Auction.</strong> If you receive an offer on Sedo you'd accept, you can start a marketplace auction with that offer as the reserve, the minimum selling price.</li>
+<li><strong>For-sale landing page.</strong> Point the domain to an <a href="https://www.afternic.com/">Afternic sales page</a> so visitors who type the name can find your listing.</li>
+<li><strong>Direct outreach.</strong> Approach businesses that could use a generic name for a product or service. Skip close variants of a company's name.</li>
+</ol>
+<p>After agreeing on a price, arrange payment and transfer. Sedo's transfer service also handles deals made outside its marketplace. The buyer pays before taking control of the name, and the seller receives payment after the transfer.</p>
+
+<section class="faq">
+<h2>FAQ</h2>
+<h3>Is domain flipping profitable?</h3>
+<p>A single sale can earn a profit while your portfolio loses money. Subtract acquisition costs, renewals and selling fees from total sales. Include what you spent on names that never sold.</p>
+<h3>What if I can't find similar domain sales?</h3>
+<p>Widen the date range first, keeping the extension and language the same. If the only matches are in a different market, skip the bid until you can justify a resale price.</p>
+<h3>What should I do if a domain doesn't sell?</h3>
+<p>Before renewal, review the inquiries you received and the next renewal fee. If you wouldn't buy the name today for that amount, consider letting it expire and removing its sale listings.</p>
+</section>
+
+<p><a class="cta" href="/docs#get-access">Get a free API key</a></p>
+</article>
+
+<footer>
+DropRadar · operated by Open Agents · support@market-insight-global.com<br>
+<a href="/terms">Terms</a> · <a href="/privacy">Privacy</a>
+</footer>
+</main>
+</body>
+</html>
