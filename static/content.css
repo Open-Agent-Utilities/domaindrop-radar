@@ -67,3 +67,4 @@ main article ul,main article ol{padding-left:24px}
 .stats{grid-template-columns:minmax(0,1fr)}
 .product-block .btn{margin-left:0}
 }
+@media (max-width:640px){header .wrap{flex-wrap:wrap}nav{display:flex;flex-wrap:wrap;gap:4px 18px}nav a{margin-left:0}}
