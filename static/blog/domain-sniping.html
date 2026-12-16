@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Domain sniping: how to catch a dropping domain</title>
+<meta name="description" content="Learn how domain sniping works, when an expiring domain can be registered, and how to check dropped .cl and .fr names before you act.">
+<link rel="canonical" href="https://consensus-protocol-v4.org/blog/domain-sniping">
+<meta name="robots" content="index,follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="DropRadar">
+<meta property="og:title" content="Domain sniping: how to catch a dropping domain">
+<meta property="og:description" content="Learn how domain sniping works, when an expiring domain can be registered, and how to check dropped .cl and .fr names before you act.">
+<meta property="og:url" content="https://consensus-protocol-v4.org/blog/domain-sniping">
+<meta property="og:image" content="https://consensus-protocol-v4.org/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/static/content.css">
+</head>
+<body>
+<header><div class="wrap head-row">
+<a class="logo" href="/">DomainDrop&nbsp;Radar</a>
+<nav><a href="/#pricing">Pricing</a><a href="/docs">Docs</a><a href="mailto:support@market-insight-global.com">Contact</a></nav>
+</div></header>
+
+<main class="wrap">
+<article>
+<h1>Domain sniping: how to catch a dropping domain</h1>
+<p class="sub">Domain sniping, also called domain drop catching, means trying to register a domain as soon as its registry releases it. Check the name’s status first. You can arrange a backorder before release or try registering directly once a registrar confirms availability.</p>
+
+<h2>How domain sniping works</h2>
+<p>A domain sniper watches for a name to drop and tries to register it first. Expiration marks the end of the current registration term. The owner may still have time to renew the name or restore it after the registrar requests deletion.</p>
+<ul>
+<li><strong>Use your registrar’s status lookup.</strong> If the domain is <a href="https://www.icann.org/resources/pages/epp-status-codes-2014-06-16-en">active (<code>ok</code>)</a>, no deletion is pending. Watch for a status change.</li>
+<li><strong>Pending deletion?</strong> If you see <code>pendingDelete</code> without <code>redemptionPeriod</code> or <code>pendingRestore</code>, you may still have time to <a href="/blog/backorder-a-domain-name">backorder the domain</a> before release. Choose a service that supports its extension. The service tries to register it automatically at release.</li>
+<li><strong>Already on a deletion list?</strong> Check the name with a registrar now. Someone else may have registered it since the list appeared.</li>
+</ul>
+<p><a href="https://www.dynadot.com/">Dynadot</a> accepts backorders before a domain drops.</p>
+<p>To find past drops, check the dated deletion lists in <a href="/docs#cl-deletions">DropRadar</a>.</p>
+
+<section class="product-block">
+<div class="product-copy">
+<h2>Dated deletion lists from NIC Chile and Afnic</h2>
+<p>Read .cl and .fr deletion lists, replay retained snapshots and build a shortlist of names to check.</p>
+<a class="cta" href="/">See DropRadar</a>
+</div>
+<div class="product-visual">
+<p class="caption">Historical replay requires Starter or above. Replace <code>YOUR_KEY</code> with your API key. With a free Scout key, keep both headers and send <code>{}</code> as the request body for the latest list.</p>
+<pre class="registration-example">POST /v1/drops/cl-deletions
+Authorization: Bearer YOUR_KEY
+Content-Type: application/json
+
+{
+  "snapshot_day": "2026-12-02",
+  "limit": 1
+}</pre>
+<p class="caption">DropRadar’s published example shows <code>18etc.cl</code> with a NIC Chile snapshot date of December 2, 2026.</p>
+<pre class="registration-example">{
+  "status": "replayed",
+  "source": {
+    "publisher": "NIC Chile",
+    "snapshot_day": "2026-12-02"
+  },
+  "items": [
+    {"domain":"18etc.cl"}
+  ],
+  "next_cursor": "18etc.cl"
+}</pre>
+</div>
+</section>
+
+<h2>How to find dropped domains with DropRadar</h2>
+<p>Connect your MCP client using the <a href="/">DropRadar setup instructions</a>.</p>
+<ol>
+<li><strong>Find a .cl name.</strong> Run <code>drop_cl_deletions</code> with <code>{}</code> for the latest daily snapshot of NIC Chile’s deletion list. Read <code>source.snapshot_day</code> and the <code>domain</code> in each item. <a href="/">DropRadar’s published example</a> lists <code>18etc.cl</code> for December 2, 2026.</li>
+<li><strong>Check that name separately.</strong> Run <code>drop_cl_deletions</code> again with <code>{"domain":"18etc.cl"}</code>, replacing <code>18etc.cl</code> with the domain you chose in step 1. Compare <code>current_registration.checked_at</code> with <code>source.snapshot_day</code>, then read <code>current_registration.status</code> to see what the check found. If a later check shows a registration, take the name off your list of immediate purchases.</li>
+</ol>
+<p>For .fr, run <code>drop_fr_deletion_history</code> with <code>{}</code>. DropRadar reads the newest readable <a href="https://www.afnic.fr/en/products-and-services/fr-and-associated-services/shared-data-reuse-fr-data/">monthly Afnic archive</a> it retains. Check <code>source.archive_month</code> first because the tool can fall back to an older month.</p>
+<p>To find earlier deletions, pass the exact name as <code>domain</code> and set <code>all_months</code> to <code>true</code>. If the result says <code>partial</code>, check which months the search missed.</p>
+<p>A past deletion proves neither current availability nor a future drop date.</p>
+
+<h2>When does an expired domain drop?</h2>
+<p>For generic domains that follow <a href="https://www.icann.org/resources/pages/epp-status-codes-2014-06-16-en">ICANN’s EPP status guide</a>, the registrar’s deletion request starts a 30-day <code>redemptionPeriod</code>. The holder can still restore the name during that time. If the holder takes no action, the registry removes the name five calendar days after redemption ends.</p>
+<p>Read the status codes together.</p>
+<ul>
+<li><code>pendingDelete</code> with <code>redemptionPeriod</code> means the restoration window is still open.</li>
+<li><code>pendingDelete</code> with <code>pendingRestore</code> means the registrar has already requested restoration.</li>
+<li><code>pendingDelete</code> without either status means redemption has ended.</li>
+</ul>
+<p>Enter the date redemption began in the <a href="/tools/domain-drop-calculator">domain drop calculator</a>. The expiry date alone won’t tell you when the name will drop.</p>
+<p>Country registries set their own schedules. <a href="https://www.afnic.fr/en/products-and-services/fr-and-associated-services/fr-rush-a-dedicated-snapping-server/">Afnic gives .fr holders 30 days to restore a name</a> and provides a dedicated service for registrars making automated attempts at release. Don’t apply the generic five-day countdown to .fr or .cl.</p>
+
+<h2>How to catch a domain when it is released</h2>
+<ol>
+<li><strong>Check the spelling and extension.</strong> Copy the full name, including any hyphens.</li>
+<li><strong>Look up the name at the registry.</strong>
+<ul>
+<li>For .cl, enter the name in <strong lang="es">Buscar dominio</strong> on <a href="https://www.nic.cl/registry/Eliminados.do?t=1d">NIC Chile’s deletion page</a>, choose <strong lang="es">Exacta</strong> and press <strong lang="es">Buscar Dominio</strong>.</li>
+<li>For .fr, open <a href="https://www.afnic.fr/en/domain-names-and-support/everything-there-is-to-know-about-domain-names/find-a-domain-name-or-a-holder-using-whois/">Afnic Whois</a>. Enter one name in the <strong>Domain name</strong> field, select <strong>FR</strong> and choose <strong>Submit</strong>. Afnic prohibits high-volume automated Whois queries.</li>
+</ul>
+</li>
+<li><strong>Check <a href="https://www.afnic.fr/en/domain-names-and-support/faq-the-answers-to-your-questions/">.fr eligibility</a> before backordering or registering.</strong> Individuals must live in the EU, Iceland, Liechtenstein, Norway or Switzerland. Organizations must have their registered office or main establishment there. When you apply, you must name a <a href="https://www.afnic.fr/en/domain-names-and-support/faq-the-answers-to-your-questions/">reachable administrative contact who meets the same eligibility rules</a>. Your registrar usually serves as the <a href="https://www.afnic.fr/en/domain-names-and-support/everything-there-is-to-know-about-domain-names/find-a-domain-name-or-a-holder-using-whois/">technical contact</a>.</li>
+<li><strong>Choose how to register.</strong> Submit any backorder before release. If the name has dropped, ask a registrar to confirm availability even if the lookup found no record. For .fr, use an <a href="https://www.afnic.fr/en/domain-names-and-support/faq-the-answers-to-your-questions/">Afnic-accredited registrar</a>.</li>
+<li><strong>Confirm the result.</strong> If the name is available, submit your registration. Another buyer may have beaten you to it, so check that the exact domain appears in your registrar account.</li>
+</ol>
+<p>If you plan to resell the name, use the <a href="/blog/domain-flipping">domain flipping guide</a> to set a maximum bid before entering an auction.</p>
+
+<section class="faq">
+<h2>FAQ</h2>
+<h3>Is domain sniping illegal?</h3>
+<p>A quick registration alone doesn’t prove cybersquatting. Where <a href="https://www.icann.org/resources/pages/policy-2024-02-21-en">ICANN’s dispute policy</a> applies, the complainant must show that the name is identical or confusingly similar to their trademark or service mark and that the registrant has no rights or legitimate interests in the name. They must also prove bad faith in both registration and use. Ask a trademark lawyer before registering if the rights are unclear.</p>
+<h3>How is domain sniping different from domain hijacking?</h3>
+<p>Sniping involves a new registration after release. Hijacking involves taking control of someone else’s existing registration, for example through an <a href="https://www.icann.org/resources/pages/name-holder-faqs-2017-10-10-en">unauthorized transfer</a>.</p>
+<h3>How can I protect my domain from sniping?</h3>
+<p>Follow <a href="https://www.icann.org/resources/pages/domain-name-renewal-expiration-faqs-2018-12-07-en">ICANN’s renewal guidance</a> and set a reminder before expiry. Enable automatic renewal if available, keep your payment method current and check that renewal notices go to an email address you read.</p>
+<h3>Can I catch a domain without a backorder service?</h3>
+<p>Yes. Sign in to your registrar ahead of time so you can submit the order by hand. For a contested name, automated requests can reach the registry while you’re still filling in the form.</p>
+</section>
+
+<p><a class="cta" href="/docs#get-access">Get a free API key</a></p>
+</article>
+
+<footer>
+DropRadar · operated by Open Agents · support@market-insight-global.com<br>
+<a href="/terms">Terms</a> · <a href="/privacy">Privacy</a>
+</footer>
+</main>
+</body>
+</html>
