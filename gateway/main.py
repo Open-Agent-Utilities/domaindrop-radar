@@ -21,6 +21,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from math import ceil
 
+import sys as _oa_sys
+if "/home/hermes/apps/_shared" not in _oa_sys.path:
+    _oa_sys.path.insert(0, "/home/hermes/apps/_shared")
+import rapidapi_auth, openapi_polish
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.openapi.docs import get_redoc_html
 from fastapi.middleware.cors import CORSMiddleware
@@ -93,7 +97,7 @@ async def lifespan(app):
             await worker
 
 
-app = FastAPI(lifespan=lifespan, title="DropRadar API", version="1.0.0", docs_url=None, redoc_url=None)
+app = FastAPI(lifespan=lifespan, title="DropRadar Clean-Authority Drop Sniper API", version="2.0.0", docs_url=None, redoc_url=None)
 
 
 async def redoc_html(request: Request) -> HTMLResponse:
@@ -229,6 +233,9 @@ async def check_cl_replay(row, day):
 
 
 async def auth_dep(request: Request, authorization: str | None = Header(default=None)):
+    rapid = rapidapi_auth.authenticate_rapidapi(request, "dropradar", valid_tiers=("starter", "builder", "pro"))
+    if rapid is not None:
+        return rapid, 100_000
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(401, detail={"error": "missing_api_key", **_KEY_SIGNUP_HELP})
     row = lookup_key(authorization.partition(" ")[2].strip())
@@ -379,7 +386,7 @@ async def admin_grade_backfill(request: Request, batch: int = 12):
 
 
 @app.get("/health")
-def health(): return {"ok": True, "data": {"status": "up", "service": "DropRadar", "version": "1.0.0"}}
+def health(): return {"ok": True, "data": {"status": "up", "service": "DropRadar", "version": "2.0.0"}}
 
 _feed_budget = zone_feed.ReadBudget()
 _ZONE_FEED_ENABLED = os.getenv("DR_EE_ZONE_FEED") == "1"
@@ -1150,3 +1157,6 @@ def drops_shortlist(request: Request, body: shortlist.Request, authpair: tuple =
     if result["status"]!="shortlist_limit_reached" and body.action!="delete":
         request.state.dr_key=row
     return ok(result)
+
+
+openapi_polish.polish_openapi(app, server_url="https://consensus-protocol-v4.org", title="DropRadar Clean-Authority Drop Sniper API", version="2.0.0", public_v1_paths=("/v1/receipts/verify", "/v1/sniper/feed-status"))
