@@ -252,9 +252,8 @@ async def meter_mw(request, call_next):
 def ok(data, **meta): return {"ok": True, "data": data, "meta": meta or {}}
 
 def _selfserve_ip_guard(request, conn_):
-    """Rate-limit free key minting: 5/day per IP.Best-effort; IP from CF/XFF headers."""
-    ip = (request.headers.get("x-forwarded-for", request.headers.get("cf-connecting-ip", ""))
-          .split(",")[0].strip() or (request.client.host if request.client else "unknown"))
+    """Rate-limit free key minting: 5/day per IP using loopback-safe CF-Connecting-IP."""
+    ip = _client_ip_loopback_safe(request)
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     conn_.execute("""CREATE TABLE IF NOT EXISTS key_ips(day TEXT, ip TEXT, n INT DEFAULT 0,
                      PRIMARY KEY(day, ip))""")
@@ -877,7 +876,8 @@ class SniperEvaluateReq(BaseModel):
 
 
 class ReceiptVerifyReq(BaseModel):
-    signed_receipt: dict
+    signed_receipt: dict | None = None
+    receipt: dict | None = None
     public_key_pem: str | None = None
 
 
@@ -893,7 +893,10 @@ def _sniper_home_js():
 
 @app.post("/v1/receipts/verify")
 def ep_verify_receipt(body: ReceiptVerifyReq):
-    return ok(_dr_signing.verify_sniper_receipt(body.signed_receipt, body.public_key_pem))
+    rcpt = body.signed_receipt if body.signed_receipt is not None else body.receipt
+    if not isinstance(rcpt, dict):
+        raise HTTPException(400, detail={"error": "missing_receipt", "message": "Provide signed_receipt or receipt object."})
+    return ok(_dr_signing.verify_sniper_receipt(rcpt, body.public_key_pem))
 
 
 @app.get("/v1/sniper/feed-status")
@@ -996,10 +999,10 @@ _MCP_TOOL_TABLE = [
         "schema": {
             "type": "object",
             "properties": {
-                "signed_receipt": {"type": "object", "description": "The signed_receipt object returned by drop_evaluate_domain."},
+                "signed_receipt": {"type": "object", "description": "The signed_receipt object returned by drop_evaluate_domain (alias: receipt)."},
+                "receipt": {"type": "object", "description": "Alias for signed_receipt for cross-portfolio SDK compatibility."},
                 "public_key_pem": {"type": "string", "description": "Optional Ed25519 PEM/base64 public key to verify against."},
             },
-            "required": ["signed_receipt"],
         },
         "body": True,
     },
