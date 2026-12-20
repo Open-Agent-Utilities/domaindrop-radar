@@ -3,6 +3,8 @@
 Strictly complies with ICANN CZDS Terms & Conditions:
 - Computes day-over-day zone removals only (domains present yesterday, absent today).
 - Zero bulk port-43 WHOIS hammering, zero registrant outreach or solicitation.
+- Streams raw gzip directly to disk and uses LC_ALL=C sort -u + comm -23 so even
+  160M-domain .com zones diff cleanly in <300MB RAM.
 - Reads credentials strictly from 0600 /home/hermes/.config/open-agents/czds.env.
 - Never logs JWT tokens or passwords; never commits zone files to git.
 """
@@ -12,6 +14,7 @@ import gzip
 import os
 import re
 import sqlite3
+import subprocess
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -81,7 +84,6 @@ def czds_status(db_path: Path = CZDS_DB_PATH) -> dict[str, Any]:
             "credentials_configured": creds_present,
             "approved_tlds_synced": [],
             "total_removals_indexed": 0,
-            "note": "DropRadar CZDS diff worker is installed; store CZDS_USERNAME and CZDS_PASSWORD in 0600 ~/.config/open-agents/czds.env to activate daily gTLD zone diffs.",
         }
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5)
     try:
@@ -100,21 +102,77 @@ def czds_status(db_path: Path = CZDS_DB_PATH) -> dict[str, Any]:
         conn.close()
 
 
-def _extract_apex_domains(gz_path: Path, tld: str) -> set[str]:
+def _extract_sorted_domains(zone_path: Path, tld: str, out_domains_path: Path) -> int:
+    """Stream zone file (gzip or plain) -> unique sorted apex domains using low-RAM sort -u."""
+    with open(zone_path, "rb") as f:
+        magic = f.read(2)
+    is_gz = (magic == b"\x1f\x8b")
     suffix = "." + tld.lower() + "."
-    domains: set[str] = set()
-    with gzip.open(gz_path, "rt", encoding="utf-8", errors="ignore") as f:
-        for line in f:
-            if not line or line[0] in (";", "$", " ", "\t"):
-                continue
-            tok = line.split(None, 1)[0].lower()
-            if not tok.endswith(suffix):
-                continue
-            label = tok[:-len(suffix)]
-            if "." in label or not _LABEL_RE.match(label):
-                continue
-            domains.add(f"{label}.{tld.lower()}")
-    return domains
+    suf_len = len(suffix)
+    tld_l = tld.lower()
+
+    tmp_fd, tmp_out = tempfile.mkstemp(prefix=f".{tld_l}_doms_", suffix=".txt", dir=str(out_domains_path.parent))
+    os.close(tmp_fd)
+    tmp_path = Path(tmp_out)
+
+    env = dict(os.environ, LC_ALL="C")
+    proc = subprocess.Popen(
+        ["sort", "-u", "-S", "192M", "-T", str(out_domains_path.parent), "-o", str(tmp_path)],
+        stdin=subprocess.PIPE,
+        env=env,
+        text=True,
+        bufsize=1024 * 1024,
+    )
+    assert proc.stdin is not None
+    last_written = ""
+    opener = (lambda p: gzip.open(p, "rt", encoding="utf-8", errors="ignore")) if is_gz else (lambda p: open(p, "r", encoding="utf-8", errors="ignore"))
+    try:
+        with opener(zone_path) as zf:
+            for line in zf:
+                if not line or line[0] in (";", "$", " ", "\t"):
+                    continue
+                tab = line.find("\t")
+                sp = line.find(" ")
+                cut = tab if (tab != -1 and (sp == -1 or tab < sp)) else sp
+                tok = (line[:cut] if cut != -1 else line).strip().lower()
+                if not tok.endswith(suffix):
+                    continue
+                label = tok[:-suf_len]
+                if "." in label or not _LABEL_RE.match(label):
+                    continue
+                dom = f"{label}.{tld_l}"
+                if dom != last_written:
+                    proc.stdin.write(dom + "\n")
+                    last_written = dom
+        proc.stdin.close()
+        rc = proc.wait()
+        if rc != 0:
+            raise RuntimeError(f"sort failed with exit code {rc} for .{tld_l}")
+        # Count lines cleanly
+        cnt = 0
+        with open(tmp_path, "rb") as cf:
+            for chunk in iter(lambda: cf.read(1024 * 1024), b""):
+                cnt += chunk.count(b"\n")
+        os.chmod(tmp_path, 0o600)
+        os.replace(str(tmp_path), str(out_domains_path))
+        return cnt
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def _diff_removed_domains(prev_domains_path: Path, cur_domains_path: Path) -> list[str]:
+    env = dict(os.environ, LC_ALL="C")
+    out = subprocess.check_output(
+        ["comm", "-23", str(prev_domains_path), str(cur_domains_path)],
+        env=env,
+        text=True,
+    )
+    return [line for line in out.splitlines() if line]
 
 
 def run_czds_sync() -> dict[str, Any]:
@@ -128,16 +186,16 @@ def run_czds_sync() -> dict[str, Any]:
 
     from tranco_index import lookup_tranco_bulk
 
-    with httpx.Client(timeout=120.0, follow_redirects=True, headers={"User-Agent": USER_AGENT}) as client:
+    with httpx.Client(timeout=httpx.Timeout(30.0, read=300.0), follow_redirects=True, headers={"User-Agent": USER_AGENT}) as client:
         auth_resp = client.post(AUTH_URL, json={"username": username, "password": password})
         auth_resp.raise_for_status()
         token = auth_resp.json().get("accessToken")
         if not token:
             raise RuntimeError("ICANN CZDS authentication returned no accessToken")
-        headers = {"Authorization": f"Bearer {token}", "User-Agent": USER_AGENT}
+        headers = {"Authorization": f"Bearer {token}", "User-Agent": USER_AGENT, "Accept-Encoding": "gzip"}
         links_resp = client.get(LINKS_URL, headers=headers)
         links_resp.raise_for_status()
-        links = links_resp.json() or []
+        links = sorted(links_resp.json() or [])
 
         conn = _init_db()
         synced: list[dict[str, Any]] = []
@@ -146,30 +204,26 @@ def run_czds_sync() -> dict[str, Any]:
                 tld = link.rstrip("/").split("/")[-1].replace(".zone", "").lower()
                 if not re.fullmatch(r"[a-z0-9-]{2,24}", tld):
                     continue
-                cur_gz = CZDS_DATA_DIR / f"{tld}.current.zone.gz"
-                prev_gz = CZDS_DATA_DIR / f"{tld}.prev.zone.gz"
-                tmp_fd, tmp_name = tempfile.mkstemp(prefix=f".{tld}_", suffix=".gz", dir=str(CZDS_DATA_DIR))
+                cur_doms = CZDS_DATA_DIR / f"{tld}.current.domains"
+                prev_doms = CZDS_DATA_DIR / f"{tld}.prev.domains"
+                tmp_fd, tmp_name = tempfile.mkstemp(prefix=f".{tld}_raw_", suffix=".zone.gz", dir=str(CZDS_DATA_DIR))
                 os.close(tmp_fd)
-                tmp_gz = Path(tmp_name)
+                tmp_raw = Path(tmp_name)
                 try:
                     with client.stream("GET", link, headers=headers) as r:
                         r.raise_for_status()
-                        with open(tmp_gz, "wb") as out_f:
-                            for chunk in r.iter_bytes(chunk_size=1024 * 1024):
+                        with open(tmp_raw, "wb") as out_f:
+                            for chunk in r.iter_raw(chunk_size=1024 * 1024):
                                 out_f.write(chunk)
-                    if cur_gz.exists():
-                        os.replace(str(cur_gz), str(prev_gz))
-                    os.replace(str(tmp_gz), str(cur_gz))
-                    os.chmod(cur_gz, 0o600)
+                    if cur_doms.exists():
+                        os.replace(str(cur_doms), str(prev_doms))
+                    total_domains = _extract_sorted_domains(tmp_raw, tld, cur_doms)
                 finally:
-                    if tmp_gz.exists():
-                        tmp_gz.unlink(missing_ok=True)
+                    tmp_raw.unlink(missing_ok=True)
 
-                cur_domains = _extract_apex_domains(cur_gz, tld)
                 removed_count = 0
-                if prev_gz.exists():
-                    prev_domains = _extract_apex_domains(prev_gz, tld)
-                    removed = sorted(prev_domains - cur_domains)
+                if prev_doms.exists():
+                    removed = _diff_removed_domains(prev_doms, cur_doms)
                     removed_count = len(removed)
                     if removed:
                         tranco_map = lookup_tranco_bulk(removed)
@@ -195,14 +249,15 @@ def run_czds_sync() -> dict[str, Any]:
                             )
                 conn.execute(
                     "INSERT OR REPLACE INTO czds_sync_runs(tld, last_sync_utc, total_domains, removed_count, status) VALUES (?, ?, ?, ?, ?)",
-                    (tld, now_iso, len(cur_domains), removed_count, "ok"),
+                    (tld, now_iso, total_domains, removed_count, "ok"),
                 )
                 conn.commit()
-                synced.append({"tld": tld, "total_domains": len(cur_domains), "removed": removed_count})
+                print(f"[czds] .{tld}: {total_domains:,} apex domains | removed={removed_count}", flush=True)
+                synced.append({"tld": tld, "total_domains": total_domains, "removed": removed_count})
         finally:
             conn.close()
     return {"status": "ok", "synced": len(synced), "tlds": synced}
 
 
 if __name__ == "__main__":
-    print(run_czds_sync())
+    print(run_czds_sync(), flush=True)
