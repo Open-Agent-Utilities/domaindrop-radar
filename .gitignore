@@ -6,3 +6,5 @@ deploy/stripe_whsec.txt
 __pycache__/
 *.pyc
 *.sqlite*
+*.sqlite3*
+*.zone.gz

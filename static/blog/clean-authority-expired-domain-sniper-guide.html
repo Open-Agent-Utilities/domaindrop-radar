@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clean-Authority Expired Domain Sniper Guide: Catch Real Drops, Skip Spam | DropRadar</title>
+<meta name="description" content="How SEO teams and AI agents evaluate expiring domains with Tranco Top-1M rankings, live Wikipedia citations, Wayback URL-slug anti-spam screening, RDAP lifecycle checks, and ICANN CZDS diffs.">
+<link rel="canonical" href="https://consensus-protocol-v4.org/blog/clean-authority-expired-domain-sniper-guide">
+<meta name="robots" content="index,follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="DropRadar">
+<meta property="og:title" content="Clean-Authority Expired Domain Sniper Guide">
+<meta property="og:description" content="Screen dropping domains with Tranco 1M, Wikipedia editorial links, Wayback CDX URL-slug anti-spam checks, and Ed25519 receipts.">
+<meta property="og:url" content="https://consensus-protocol-v4.org/blog/clean-authority-expired-domain-sniper-guide">
+<meta property="og:image" content="https://consensus-protocol-v4.org/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://consensus-protocol-v4.org/og.png">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="stylesheet" href="/static/content.css?v=20261220j">
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "c953ea4a57cd4903836560399436d1d9"}'></script>
+</head>
+<body>
+<header><div class="wrap head-row">
+<a class="logo" href="/">DropRadar</a>
+<nav aria-label="Main"><a href="/">Domain Sniper</a><a href="/#pricing">Pricing</a><a href="/docs">Docs</a><a href="/guides/index">Guides</a><a href="/tools/domain-drop-calculator">Drop Calculator</a></nav>
+</div></header>
+
+<main class="wrap">
+<article>
+<h1>How to screen expired domains for clean authority and avoid spam hijacks</h1>
+<p class="lede">Most expired domain lists look impressive until you inspect archive history and discover a 2024 casino redirect or pharma doorway farm. A repeatable, automated screening pipeline separates real editorial authority from toxic drops before you spend a euro on backorders.</p>
+
+<h2>Five objective checks before bidding on any dropping domain</h2>
+<ol>
+<li><strong>Tranco Top-1M authority lookup:</strong> Checking a local Tranco Top-1M index surfaces domains with sustained real-world traffic and cross-list stability in under a millisecond, without paying per-row third-party SEO API fees.</li>
+<li><strong>Live Wikipedia external citations:</strong> Querying Wikipedia's <code>exturlusage</code> API reveals whether real encyclopedia articles still cite the domain. Note that Wikipedia external links carry <code>rel=nofollow</code>, so treat them as a strong editorial and brand-trust signal rather than dofollow PageRank.</li>
+<li><strong>Wayback CDX URL-slug anti-spam screening:</strong> Inspecting sampled archived URLs and HTTP status codes catches casino, betting, pharma, adult doorway paths, and excessive 3xx redirect churn. Remember that CDX inspects URL paths and status codes rather than full rendered HTML text, so always do a quick human spot-check on final high-value targets.</li>
+<li><strong>Honest RDAP and DNS lifecycle verification:</strong> For gTLDs, watch for <code>redemptionPeriod</code> and <code>pendingDelete</code> (estimate exact dates with our <a href="/tools/domain-drop-calculator">Domain Drop Calculator</a>). Treat an RDAP <code>404</code> strictly as <code>AVAILABLE_UNVERIFIED_CHECK_REGISTRAR</code> because reserved, premium, or registry-hold names also return 404.</li>
+<li><strong>Heuristic trademark collision pre-screen:</strong> Filter out obvious protected brand collisions automatically, while recognizing that automated seed-list checks are a pre-screen only and never replace USPTO or EUIPO legal clearance.</li>
+</ol>
+
+<h2>Comparing expired-domain research tools (2026)</h2>
+<div class="compare">
+<table>
+<caption>Expired-domain screening and drop-list tools compared</caption>
+<thead><tr><th scope="col">Tool</th><th scope="col">API &amp; MCP access</th><th scope="col">Authority &amp; spam checks</th><th scope="col">Published pricing</th></tr></thead>
+<tbody>
+<tr><th scope="row">DropRadar v2.0.0</th><td>REST + keyless Streamable HTTP MCP (15/day free)</td><td>Local Tranco 1M, live Wikipedia citations, Wayback URL-slug screen, live RDAP, Ed25519 receipts</td><td>EUR 29 / 59 / 99 per month</td></tr>
+<tr><th scope="row">Karma.Domains</th><td>API &amp; MCP gated to Pro plan</td><td>Archive content review + third-party link metrics</td><td>Pro at $57.99/mo (lower tiers exclude API/MCP)</td></tr>
+<tr><th scope="row">ExpiredDomains.net</th><td>Web tables only (no API or MCP)</td><td>Broad pending-delete lists, manual screening</td><td>Free web account</td></tr>
+<tr><th scope="row">SpamZilla</th><td>Web SaaS exports (no native MCP)</td><td>Automated spam score + external SEO metrics</td><td>Monthly SaaS subscription</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2>Automate clean-authority screening in Claude Code or Cursor</h2>
+<p>DropRadar v2.0.0 exposes 6 read-only MCP tools keyless at <code>https://consensus-protocol-v4.org/mcp</code> (15 calls/IP/UTC day, zero signup), so your agent can pull the live shortlist from Afnic <code>.fr</code> open data, NIC Chile <code>.cl</code>, <code>.ee</code>, and ICANN CZDS gTLD diffs, then evaluate any domain on demand:</p>
+<pre><code>{
+  "mcpServers": {
+    "dropradar": {
+      "url": "https://consensus-protocol-v4.org/mcp"
+    }
+  }
+}</code></pre>
+<p>Every evaluation returns an Ed25519 signed receipt verifiable via <code>POST /v1/receipts/verify</code> against <code>/.well-known/dropradar-signing-key.json</code>. Informational domain research only; always confirm registrar availability, pricing, and trademarks before purchasing.</p>
+
+<section class="faq">
+<h2>FAQ</h2>
+<h3>Does an RDAP 404 guarantee a domain is available at standard registration price?</h3>
+<p>No. Registry-reserved names, premium tiers, and certain registry holds can return RDAP 404. Always verify checkout price at an accredited registrar.</p>
+<h3>Why does DropRadar flag Wayback URL slugs instead of promising 100% content safety?</h3>
+<p>Wayback CDX JSON inspects archived URLs, timestamps, MIME types, and HTTP status codes fast enough for interactive agents. It catches obvious casino, pharma, adult, and redirect hijacks immediately, while leaving final visual snapshot checks to the buyer on high-ticket names.</p>
+<h3>How do ICANN CZDS gTLD zone diffs work?</h3>
+<p>Authorized ICANN CZDS downloads allow computing day-over-day zone removals (domains present yesterday, absent today) without hammering port-43 WHOIS servers or contacting registrants.</p>
+</section>
+
+<section class="product-block">
+<div>
+<h2>Screen a domain right now</h2>
+<p>Run the live Clean-Authority Domain Sniper on our homepage with zero signup, inspect real registry drops, or connect DropRadar keyless in Claude Code or Cursor.</p>
+<a class="cta" href="/">Open the live Domain Sniper</a>
+</div>
+<pre>POST /mcp -&gt; drop_evaluate_domain
+{
+  "domain": "stripe.com",
+  "clean_authority_score": 100,
+  "grade": "A",
+  "verdict": "REGISTERED_ACTIVE",
+  "authority": {
+    "tranco_rank": 230,
+    "wikipedia_citation_count": 10
+  },
+  "signed_receipt": {"issuer_key_pinned": true}
+}</pre>
+</section>
+</article>
+
+<footer>
+DropRadar | Operated by Evelaina MB (Open Agents)
+<div class="foot-links"><a href="/">Home</a><a href="/docs">Docs</a><a href="/guides/index">Guides</a><a href="/tools/domain-drop-calculator">Drop Calculator</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></div>
+</footer>
+</main>
+</body>
+</html>

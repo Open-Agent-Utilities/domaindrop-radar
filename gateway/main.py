@@ -728,13 +728,13 @@ async def _create_checkout(tier, request, idempotency_key=None):
 
 @app.get("/pay/{tier}", include_in_schema=False)
 async def pay_confirmation(tier: str):
-    amount = paid_catalog.PRICE_EUROS.get(tier)
+    amount = paid_catalog.price_euros("dropradar", tier)
     if amount is None:
         raise HTTPException(404, detail={"error": "unknown_tier"})
     return checkout_action.confirmation(
         os.environ.get("STRIPE_SECRET_KEY", ""), "dropradar", tier,
         f"DropRadar {tier.title()}", f"€{amount} per month", "/#pricing",
-        terms=paid_catalog.checkout_terms(tier),
+        terms=paid_catalog.checkout_terms(tier, product="dropradar"),
     )
 
 
@@ -742,7 +742,7 @@ async def pay_confirmation(tier: str):
 async def pay_submit(tier: str, request: Request):
     ref, _, _ = await checkout_action.form_intent(
         request, _CHECKOUT_ORIGIN, os.environ.get("STRIPE_SECRET_KEY", ""), "dropradar", tier,
-        terms=paid_catalog.checkout_terms(tier),
+        terms=paid_catalog.checkout_terms(tier, product="dropradar"),
     )
     result = await _create_checkout(tier, request, ref)
     return checkout_action.checkout_redirect(result["data"]["checkout_url"])
@@ -844,39 +844,197 @@ from portfolio_mcp_transport import _proxy, build_mcp_router
 from _shared_mirror import monthly_quota
 
 
-_MCP_PORT = 8802
-_MCP_NAME, _MCP_VER, _MCP_DESC = ('drop-radar', '1.12.8', 'Dated domain discovery leads, registry deletion history, and caller-owned candidate shortlists.')
-
+# ---- DropRadar v2.0.0 Clean-Authority Global Drop Sniper & Ed25519 Signing ----
+import signing as _dr_signing
+import sniper_engine as _sniper_engine
 from _shared_mirror import candidate_intake
 
+_PUB_EVAL_RATE: dict[str, list[float]] = {}
+
+
+def _client_ip_loopback_safe(request: Request) -> str:
+    peer = (request.client.host if request.client else "") or ""
+    if peer in ("127.0.0.1", "::1"):
+        cf = (request.headers.get("cf-connecting-ip") or "").strip()
+        if cf:
+            return cf
+    return peer or "unknown"
+
+
+def _check_pub_rate(request: Request, limit_per_min: int = 12) -> None:
+    ip = _client_ip_loopback_safe(request)
+    now = time.time()
+    hist = [t for t in _PUB_EVAL_RATE.get(ip, []) if now - t < 60.0]
+    if len(hist) >= limit_per_min:
+        raise HTTPException(429, detail={"error": "rate_limited", "message": "Public preview limit reached (12/min per IP). Connect keyless MCP or get a free key."})
+    hist.append(now)
+    _PUB_EVAL_RATE[ip] = hist
+
+
+class SniperEvaluateReq(BaseModel):
+    domain: str = ""
+    demo: bool = False
+
+
+class ReceiptVerifyReq(BaseModel):
+    signed_receipt: dict
+    public_key_pem: str | None = None
+
+
+@app.get("/.well-known/dropradar-signing-key.json", include_in_schema=False)
+def _dr_signing_key():
+    return JSONResponse(_dr_signing.public_key_document(), headers={"Cache-Control": "public, max-age=3600"})
+
+
+@app.get("/assets/sniper-home.js", include_in_schema=False)
+def _sniper_home_js():
+    return FileResponse(STATIC / "sniper_home.js", media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "public, max-age=300"})
+
+
+@app.post("/v1/receipts/verify")
+def ep_verify_receipt(body: ReceiptVerifyReq):
+    return ok(_dr_signing.verify_sniper_receipt(body.signed_receipt, body.public_key_pem))
+
+
+@app.get("/v1/sniper/feed-status")
+def ep_feed_status():
+    return ok(_sniper_engine.feed_status_summary())
+
+
+@app.get("/api/public/sniper-shortlist", include_in_schema=False)
+def ep_public_sniper_shortlist(request: Request, tld: str | None = None, max_length: int = 10, min_score: int = 35, limit: int = 12):
+    _check_pub_rate(request, limit_per_min=20)
+    return ok(_sniper_engine.build_clean_shortlist(tld=tld, max_length=max_length, min_score=min_score, limit=min(20, limit)))
+
+
+@app.get("/v1/sniper/shortlist")
+def ep_sniper_shortlist(
+    request: Request,
+    tld: str | None = None,
+    max_length: int = 10,
+    min_score: int = 35,
+    limit: int = 20,
+    authpair: tuple = Depends(auth_dep),
+):
+    row, _ = authpair
+    request.state.dr_key = row
+    return ok(_sniper_engine.build_clean_shortlist(tld=tld, max_length=max_length, min_score=min_score, limit=limit))
+
+
+@app.post("/api/public/sniper-evaluate", include_in_schema=False)
+async def ep_public_sniper_evaluate(request: Request, body: SniperEvaluateReq):
+    _check_pub_rate(request, limit_per_min=12)
+    if body.demo:
+        return ok(_sniper_engine.synthetic_spam_demo())
+    try:
+        res = await _sniper_engine.evaluate_domain(body.domain, mode="public_preview")
+    except ValueError as exc:
+        raise HTTPException(400, detail={"error": "invalid_domain", "message": str(exc)}) from None
+    return ok(res)
+
+
+@app.post("/v1/sniper/evaluate")
+async def ep_sniper_evaluate(request: Request, body: SniperEvaluateReq, authpair: tuple = Depends(auth_dep)):
+    row, _ = authpair
+    request.state.dr_key = row
+    if body.demo:
+        return ok(_sniper_engine.synthetic_spam_demo())
+    tier_label = _paid_access.quota_tier(conn, row)
+    mode = "production" if tier_label != "free" else "trial"
+    try:
+        res = await _sniper_engine.evaluate_domain(body.domain, mode=mode)
+    except ValueError as exc:
+        raise HTTPException(400, detail={"error": "invalid_domain", "message": str(exc)}) from None
+    return ok(res)
+
+
+# ---- MCP v2.0.0 (Streamable HTTP, 8 Focused Tools, 6 Keyless) ----
+_MCP_PORT = 8802
+_MCP_NAME = "drop-radar"
+_MCP_VER = "2.0.0"
+_MCP_DESC = (
+    "DropRadar v2.0.0 Clean-Authority Global Drop Sniper. Six read-only tools work keyless "
+    "(15 calls/IP/UTC day): drop_clean_shortlist, drop_evaluate_domain, drop_verify_receipt, "
+    "drop_feed_status, drop_cl_deletions, and drop_fr_deletion_history."
+)
 _MCP_TOOL_TABLE = [
-    {"name": "drop_cl_deletions", "description": cl_deletions.DESCRIPTION + " Older lists require Starter or above. Scout includes latest pages and exact lookups.", "method": "POST",
-     "path": "/v1/drops/cl-deletions", "schema": cl_deletions.SCHEMA, "body": True},
-    {"name": "drop_inventory_replay", "description": cl_inventory.DESCRIPTION + " Older snapshots require Starter or above. Scout includes latest pages.", "method": "POST",
-     "path": "/v1/drops/replay", "schema": cl_inventory.SCHEMA, "body": True},
-    {"name": "drop_fr_deletion_history", "description": fr_deletion_history.DESCRIPTION + " Older lists require Starter or above. Scout includes latest pages and exact searches including all_months.", "method": "POST",
-     "path": "/v1/drops/fr-deletion-history", "schema": fr_deletion_history.SCHEMA, "body": True},
-    {"name":"drop_search","description":"Search sourced candidates by niche and archive grade. Continue with source.snapshot_id and next_cursor. Niche filtering requires Pro.",
-     "method":"GET","path":"/v1/drops/search?niche={niche}&min_grade={min_grade}&limit={limit}","body":None,
-     "schema":{"type":"object","additionalProperties":False,"properties":{
-         "niche":{"type":"string","maxLength":30,"default":""},
-         "min_grade":{"enum":["ANY","RICH","OK","THIN","EMPTY"],"default":"ANY"},
-         "limit":{"type":"integer","minimum":1,"maximum":100,"default":10},
-         "snapshot_id":{"type":"integer","minimum":1,"maximum":9999999999},
-         "after":{"type":"string","maxLength":254}}}},
-    {"name":"drop_shortlist","description":"Save, resume or delete an owned shortlist. Resume includes NIC Chile registration evidence for exact .cl names and retained Afnic deletions for .fr. Saving requires Starter or above. All plans can resume and delete owned lists.",
-     "method":"POST","path":"/v1/drops/shortlist","schema":shortlist.SCHEMA,"body":True},
-    {"name":"drop_source_replay","description":"Replay a retained, dated DropRadar source snapshot by ID.",
-     "method":"GET","path":"/v1/drops/today?snapshot_id={snapshot_id}&limit={limit}&after={after}","body":None,
-     "schema":{"type":"object","required":["snapshot_id"],"additionalProperties":False,"properties":{
-         "snapshot_id":{"type":"integer","minimum":1,"maximum":9999999999},"after":{"type":"string","maxLength":254,"default":""},
-         "limit":{"type":"integer","minimum":1,"maximum":100,"default":10}}}},
-    {"name": "drop_candidate_review", "description": candidate_intake.DESCRIPTION, "method": "POST",
-     "path": "/v1/drops/candidate-review", "schema": candidate_intake.SCHEMA, "body": True},
-    {"name": 'drop_recent', "description": 'Recent .ee DNS delegation removals. Check source freshness and refresh status before using results.', "method": 'GET', "path": '/v1/drops/today?limit={limit}',
-     "schema": {'type': 'object', 'properties': {'limit': {'type': 'integer', 'default': 20, 'minimum': 1, 'maximum': 100}}}, "body": None},
-    {"name": 'drop_grade', "description": 'Check registry evidence and archive history for one exact domain. Set deep=1 for backlinks and spam score (Pro).', "method": 'GET', "path": '/v1/domain/{domain}/report?deep={deep}',
-     "schema": {'type': 'object', 'properties': {'domain': {'type': 'string'}, 'deep': {'type': 'integer', 'enum': [0, 1], 'default': 0}}, 'required': ['domain']}, "body": None},
+    {
+        "name": "drop_clean_shortlist",
+        "description": "Live Clean-Authority Drop Shortlist across real Afnic .fr, NIC Chile .cl, .ee, and ICANN CZDS gTLD zone removals ranked by local Tranco Top-1M authority and pronounceable brandability.",
+        "method": "GET",
+        "path": "/v1/sniper/shortlist?tld={tld}&max_length={max_length}&min_score={min_score}&limit={limit}",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "tld": {"type": "string", "default": "", "description": "Optional TLD filter (e.g. fr, cl, ee, org, dev). Empty for all."},
+                "max_length": {"type": "integer", "minimum": 3, "maximum": 30, "default": 10},
+                "min_score": {"type": "integer", "minimum": 0, "maximum": 100, "default": 35},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 15},
+            },
+        },
+        "body": None,
+    },
+    {
+        "name": "drop_evaluate_domain",
+        "description": "Evaluate any domain for clean authority & spam risk: local Tranco Top-1M rank, live Wikipedia external citations (nofollow editorial signal), Wayback CDX URL-slug anti-spam screen, live RDAP/DNS availability & EPP lifecycle, heuristic trademark pre-screen, and Ed25519 signed receipt.",
+        "method": "POST",
+        "path": "/v1/sniper/evaluate",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "domain": {"type": "string", "description": "Bare domain name (e.g. stripe.com, candidate.org)."},
+                "demo": {"type": "boolean", "default": False, "description": "Set true to return the synthetic Wayback spam-hijack demo."},
+            },
+        },
+        "body": True,
+    },
+    {
+        "name": "drop_verify_receipt",
+        "description": "Verify a DropRadar Ed25519 signed_receipt against the published issuer key (returns explicit issuer_key_pinned).",
+        "method": "POST",
+        "path": "/v1/receipts/verify",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "signed_receipt": {"type": "object", "description": "The signed_receipt object returned by drop_evaluate_domain."},
+                "public_key_pem": {"type": "string", "description": "Optional Ed25519 PEM/base64 public key to verify against."},
+            },
+            "required": ["signed_receipt"],
+        },
+        "body": True,
+    },
+    {
+        "name": "drop_feed_status",
+        "description": "Check freshness and row counts across Tranco Top-1M, Afnic .fr archives, NIC Chile .cl snapshots, and ICANN CZDS gTLD zone diffs.",
+        "method": "GET",
+        "path": "/v1/sniper/feed-status",
+        "schema": {"type": "object", "properties": {}},
+        "body": None,
+    },
+    {
+        "name": "drop_cl_deletions",
+        "description": cl_deletions.DESCRIPTION + " Older snapshots require Starter+.",
+        "method": "POST",
+        "path": "/v1/drops/cl-deletions",
+        "schema": cl_deletions.SCHEMA,
+        "body": True,
+    },
+    {
+        "name": "drop_fr_deletion_history",
+        "description": fr_deletion_history.DESCRIPTION + " Older months require Starter+.",
+        "method": "POST",
+        "path": "/v1/drops/fr-deletion-history",
+        "schema": fr_deletion_history.SCHEMA,
+        "body": True,
+    },
+    {
+        "name": "drop_shortlist",
+        "description": "Save, resume, or delete an owned domain watchlist/shortlist (saving requires Starter+; resume/delete on all tiers).",
+        "method": "POST",
+        "path": "/v1/drops/shortlist",
+        "schema": shortlist.SCHEMA,
+        "body": True,
+    },
 ]
 
 def _mcp_handler(tool, args, caller_key):
@@ -891,11 +1049,6 @@ def _mcp_handler(tool, args, caller_key):
         if type(value) is not int or not limit["minimum"] <= value <= limit["maximum"]:
             raise ToolProxyError("limit_out_of_range", limit_error(limit["maximum"]))
     template = tool["path"]
-    if tool["name"] == "drop_search":
-        if "snapshot_id" in filled:
-            template += "&snapshot_id={snapshot_id}"
-        if "after" in filled:
-            template += "&after={after}"
     path = format_tool_path(template, filled)
     out = _proxy(f"http://127.0.0.1:{_MCP_PORT}", path, token=caller_key,
                  payload=filled if tool["body"] else None)
@@ -904,7 +1057,7 @@ def _mcp_handler(tool, args, caller_key):
 _build_tools = [{"name": t["name"], "description": t["description"], "inputSchema": t["schema"],
                  "caller_bound": True, "handler": (lambda arguments, caller_key, t=t: _mcp_handler(t, arguments, caller_key))} for t in _MCP_TOOL_TABLE]
 _build_tools.append({
-    "name": "drop_quota_status", "description": monthly_quota.DESCRIPTION, "inputSchema": monthly_quota.SCHEMA,
+    "name": "drop_account_status", "description": monthly_quota.DESCRIPTION, "inputSchema": monthly_quota.SCHEMA,
     "caller_bound": True,
     "handler": lambda arguments, caller_key: monthly_quota.receipt(
         arguments, caller_key, _verified_keys, TIERS,

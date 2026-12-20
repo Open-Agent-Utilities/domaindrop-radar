@@ -17,12 +17,13 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
-<link rel="stylesheet" href="/static/content.css">
+<link rel="stylesheet" href="/static/content.css?v=20261220j">
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "c953ea4a57cd4903836560399436d1d9"}'></script>
 </head>
 <body>
 <header><div class="wrap head-row">
-<a class="logo" href="/">DomainDrop&nbsp;Radar</a>
-<nav><a href="/#pricing">Pricing</a><a href="/docs">Docs</a><a href="mailto:support@market-insight-global.com">Contact</a></nav>
+<a class="logo" href="/">DropRadar</a>
+<nav aria-label="Main"><a href="/">Domain Sniper</a><a href="/#pricing">Pricing</a><a href="/docs">Docs</a><a href="/guides/index">Guides</a><a href="/tools/domain-drop-calculator">Drop Calculator</a></nav>
 </div></header>
 
 <main class="wrap tool-page">
@@ -38,24 +39,27 @@
 </div>
 <div class="tool-result" id="result" aria-live="polite"></div>
 </section>
-<p class="basis">Rule: ICANN holds a domain in redemptionPeriod for 30 days, then purges it after five calendar days (<a href="https://www.icann.org/resources/pages/epp-status-codes-2014-06-16-en">ICANN, EPP status codes</a>). Dates count in UTC.</p>
+<p class="basis">Rule: ICANN holds a domain in redemptionPeriod for 30 days, then purges it after five calendar days (<a href="https://www.icann.org/resources/pages/epp-status-codes-2014-06-16-en">ICANN, EPP status codes</a>). Dates count in UTC. Note: this 30+5 day ICANN timeline applies to gTLDs (.com, .net, .org, .app, .dev); ccTLD registries such as .fr, .cl, and .ee follow their own local deletion schedules.</p>
+<p><a class="bridge-cta" href="/#sniper">Screen a domain with the Live Clean-Authority Sniper</a></p>
 
 <section class="product-block">
 <div class="product-copy">
-<h2>DropRadar</h2>
-<p>Dated domain deletion lists from NIC Chile and Afnic. Read the latest .cl and .fr deletion lists on a free key. Starter and above add dated replay and saved shortlists.</p>
-<a class="cta" href="/">See DropRadar</a>
+<h2>DropRadar v2.0 Clean-Authority Sniper</h2>
+<p>Evaluate any dropping domain against our local Tranco Top-1M index, live Wikipedia citations (rel=nofollow), Wayback CDX URL-slug anti-spam screen, and live RDAP lifecycle. Try 6 read-only MCP tools keyless (15 calls/IP/UTC day); paid plans start at EUR 29/mo.</p>
+<a class="cta" href="/">Run the live Domain Sniper</a>
 </div>
 <div class="product-visual">
-<p class="caption">Sample from NIC Chile, .cl deletion snapshot of December 2, 2026. Replaying a dated snapshot needs Starter or above. On a free key, send <code>{}</code> for the latest list.</p>
-<pre class="registration-example">POST /v1/drops/cl-deletions
-{"snapshot_day":"2026-12-02","limit":1}
+<p class="caption">Keyless MCP call (<code>POST /mcp</code> -&gt; <code>drop_evaluate_domain</code>) returning Clean-Authority Score and Ed25519 receipt:</p>
+<pre class="registration-example">POST /v1/sniper/evaluate
+{"domain": "candidate-domain.org"}
 
 {
-  "status": "replayed",
-  "source": {"publisher":"NIC Chile","snapshot_day":"2026-12-02"},
-  "items": [{"domain":"18etc.cl"}],
-  "next_cursor": "18etc.cl"
+  "clean_authority_score": 78,
+  "grade": "B",
+  "verdict": "STRONG_CANDIDATE",
+  "availability": {"status": "AVAILABLE_UNVERIFIED_CHECK_REGISTRAR"},
+  "wayback_url_slug_screen": {"spam_flags": []},
+  "signed_receipt": {"issuer_key_pinned": true}
 }</pre>
 </div>
 </section>
@@ -66,8 +70,8 @@
 <p>No. A deletion does not confirm that a name can be registered. Confirm with a registrar before you buy. <a href="/">DropRadar</a> lists dated registry deletions as evidence, not as availability.</p></section>
 
 <footer>
-DropRadar · operated by Open Agents · support@market-insight-global.com<br>
-<a href="/terms">Terms</a> · <a href="/privacy">Privacy</a>
+DropRadar | Operated by Evelaina MB (Open Agents)
+<div class="foot-links"><a href="/">Home</a><a href="/docs">Docs</a><a href="/guides/index">Guides</a><a href="/tools/domain-drop-calculator">Drop Calculator</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></div>
 </footer>
 </main>
 <script src="/tools/domain-drop-calculator.js" defer></script>

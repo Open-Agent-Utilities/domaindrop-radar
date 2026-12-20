@@ -1,175 +1,368 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DropRadar v2.0 | Clean-Authority Expired-Domain Sniper &amp; MCP Server</title>
+<meta name="description" content="Screen expired and dropping domains for real authority in 2 seconds: local Tranco Top-1M index, live Wikipedia citations, Wayback URL-slug anti-spam screen, live RDAP lifecycle, and Ed25519 signed receipts over Web, REST, and keyless MCP.">
 <link rel="canonical" href="https://consensus-protocol-v4.org/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="DropRadar">
+<meta property="og:title" content="DropRadar v2.0 | Clean-Authority Expired-Domain Sniper &amp; MCP Server">
+<meta property="og:description" content="Filter expired domains for real authority and skip Wayback spam hijacks. 15 keyless MCP calls/day, EUR 29/59/99 plans.">
+<meta property="og:url" content="https://consensus-protocol-v4.org/">
 <meta property="og:image" content="https://consensus-protocol-v4.org/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:site_name" content="DropRadar">
-<meta property="og:type" content="website">
-<meta property="og:url" content="https://consensus-protocol-v4.org/">
-<meta property="og:title" content="DropRadar">
-<meta property="og:description" content="Dated .cl and .fr deletion lists, replay, and exact-domain evidence via REST and MCP.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="DropRadar">
-<meta name="twitter:description" content="Dated .cl and .fr deletion lists, replay, and exact-domain evidence via REST and MCP.">
 <meta name="twitter:image" content="https://consensus-protocol-v4.org/og.png">
-<link rel="icon" type="image/png" sizes="64x64" href="/favicon.ico">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DropRadar — Domain Discovery API</title>
-<meta name="description" content="Dated .cl and .fr registry deletion lists, replay and exact-domain evidence over MCP and REST.">
-<style>
-:root{--ink:#16211b;--accent:#0e9f6e;--bg:#f7faf9;--card:#fff;--line:#dbe7e1}
-*{box-sizing:border-box;margin:0;padding:0}
-body{font:16px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:var(--ink);background:var(--bg)}
-.wrap{max-width:1060px;margin:0 auto;padding:24px}
-header{border-bottom:1px solid var(--line);padding:16px 0;display:flex;justify-content:space-between;align-items:center}
-.logo{font-weight:700;font-size:19px}
-nav a{margin-left:22px;color:var(--accent);text-decoration:none;font-size:14px}
-h1{font-size:32px;margin:40px 0 12px;letter-spacing:-.02em}
-.sub{color:#4a5f56;font-size:17px;max-width:660px}
-.cta{display:inline-block;background:var(--accent);color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600;margin-top:20px}
-.badge{background:#d1fae5;color:#065f46;padding:3px 10px;border-radius:99px;font-size:12px;margin-left:10px;vertical-align:middle}
-h2{margin:40px 0 10px;font-size:23px}
-table{width:100%;border-collapse:collapse;font-size:14px;margin:12px 0}
-th,td{padding:9px;border-bottom:1px solid var(--line);text-align:left}
-pre{background:#0e1a15;color:#d8efe5;padding:14px;border-radius:8px;overflow-x:auto;font-size:13px;margin:12px 0}
-.registration-example{white-space:pre-wrap;overflow-wrap:anywhere}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:28px 0}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px}
-.card.hl{outline:2px solid var(--accent)}
-.price{font-size:26px;font-weight:700;margin:6px 0}
-ul.feat{list-style:none;font-size:14px;margin-top:10px}
-ul.feat li{padding:3px 0;border-top:1px dashed var(--line)}
-footer{border-top:1px solid var(--line);margin-top:52px;padding:18px 0;color:#6b7c74;font-size:13px}
-.btn{display:inline-block;padding:8px 14px;border-radius:6px;text-decoration:none;font-size:14px;font-weight:600;margin-top:10px;background:#e6f5ef;color:#0b7a53}
-
-.mcp-setup{max-width:100%;margin:1.75rem 0}
-.mcp-setup h2{margin:0 0 .45rem}
-.mcp-setup details{margin:.5rem 0}
-.mcp-setup details p{margin:.4rem 0}
-.mcp-setup summary{cursor:pointer;font-weight:600;min-height:28px}
-.mcp-setup pre,.mcp-call pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
-.mcp-setup pre code,.mcp-call pre code{padding:0;background:transparent;color:inherit}
-.mcp-url{overflow-wrap:anywhere}
-.mcp-compatible{margin-top:.65rem}
-@media (min-width:540px) and (max-width:980px){.pricing-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:539px){.pricing-grid{grid-template-columns:minmax(0,1fr)}}
-@media (max-width:640px){header .wrap{flex-wrap:wrap}nav{display:flex;flex-wrap:wrap;gap:4px 18px}nav a{margin-left:0}}
-</style>
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "c953ea4a57cd4903836560399436d1d9"}'></script>
+<script defer src="/assets/sniper-home.js?v=20261220i"></script>
+<style>
+:root{
+  --ink:#102119;--muted:#42594e;--brand:#047857;--brand-dark:#065f46;
+  --brand-soft:#ecfdf5;--line:#d4e5dc;--page:#f5faf7;--paper:#ffffff;
+  --good-bg:#ecfdf5;--good-border:#a7f3d0;--good-ink:#065f46;
+  --warn-bg:#fffbeb;--warn-border:#fde68a;--warn-ink:#92400e;
+  --bad-bg:#fef2f2;--bad-border:#fecaca;--bad-ink:#991b1b;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15.5px/1.6 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+a{color:var(--brand);text-underline-offset:3px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+header{position:sticky;top:0;z-index:20;background:rgba(245,250,247,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.nav-row{display:flex;align-items:center;justify-content:space-between;gap:14px 20px;flex-wrap:wrap;padding:13px 0}
+.brand{display:inline-flex;align-items:center;gap:9px;font-weight:800;font-size:17.5px;letter-spacing:-.02em;color:var(--ink);text-decoration:none}
+.brand-dot{width:11px;height:11px;border-radius:3px;background:var(--brand);display:inline-block}
+nav{display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap}
+nav a{font-size:14px;font-weight:550;color:var(--muted);text-decoration:none}
+nav a:hover{color:var(--brand)}
+.nav-cta{background:var(--brand);color:#fff !important;padding:8px 14px;border-radius:7px;font-weight:650}
+.nav-cta:hover{background:var(--brand-dark)}
+.hero{padding:44px 0 26px}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--brand-dark);background:var(--brand-soft);border:1px solid #a7f3d0;padding:5px 11px;border-radius:999px;margin-bottom:14px}
+h1{margin:0;font-size:clamp(30px,4.6vw,46px);line-height:1.08;letter-spacing:-.035em;max-width:22ch}
+.hero-sub{margin:14px 0 0;font-size:17px;color:var(--muted);max-width:68ch}
+.proof-strip{display:flex;flex-wrap:wrap;gap:10px 22px;margin:20px 0 0;font-size:13.5px;color:var(--muted)}
+.proof-strip strong{color:var(--ink)}
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:22px;box-shadow:0 10px 30px rgba(4,120,87,.06);margin:24px 0 34px}
+.panel-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.panel-head h2{margin:0;font-size:21px;letter-spacing:-.02em}
+.panel-head p{margin:4px 0 0;font-size:14px;color:var(--muted)}
+.presets{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 14px;font-size:13.5px;color:var(--muted)}
+.preset-btn{background:#f8fcfa;border:1px solid var(--line);border-radius:999px;padding:6px 12px;font:600 13px inherit;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:7px}
+.preset-btn:hover{border-color:var(--brand);background:var(--brand-soft);color:var(--brand-dark)}
+.tag-live{font-size:10.5px;font-weight:750;background:var(--good-bg);color:var(--good-ink);padding:2px 6px;border-radius:4px}
+.tag-bad{font-size:10.5px;font-weight:750;background:var(--bad-bg);color:var(--bad-ink);padding:2px 6px;border-radius:4px}
+.sniper-form{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:end}
+.field label{display:block;font-size:13px;font-weight:650;margin-bottom:5px}
+.field input{width:100%;min-height:44px;padding:9px 12px;border:1px solid #b5cfc2;border-radius:8px;font:15px inherit;color:var(--ink);background:#fff}
+.field input:focus{outline:2px solid var(--brand);border-color:var(--brand)}
+.btn-primary{background:var(--brand);color:#fff;border:1px solid var(--brand);border-radius:8px;padding:10px 18px;font:650 14.5px inherit;cursor:pointer;min-height:44px;white-space:nowrap}
+.btn-primary:hover{background:var(--brand-dark)}
+.btn-primary:disabled{opacity:.65;cursor:wait}
+.btn-secondary{background:#fff;color:var(--brand-dark);border:1px solid var(--line);border-radius:8px;padding:8px 14px;font:600 13.5px inherit;cursor:pointer;min-height:40px;text-decoration:none;display:inline-flex;align-items:center}
+.btn-secondary:hover{border-color:var(--brand);background:var(--brand-soft)}
+.status-msg{margin:10px 0 0;font-size:13.5px;color:var(--muted);min-height:20px}
+.status-msg.err{color:var(--bad-ink);font-weight:600}
+.verdict-banner{display:flex;gap:16px;align-items:flex-start;padding:16px;border-radius:10px;margin:16px 0 12px;border:1px solid var(--line)}
+.verdict-banner.good{background:var(--good-bg);border-color:var(--good-border);color:var(--good-ink)}
+.verdict-banner.warn{background:var(--warn-bg);border-color:var(--warn-border);color:var(--warn-ink)}
+.verdict-banner.bad{background:var(--bad-bg);border-color:var(--bad-border);color:var(--bad-ink)}
+.grade-box{width:46px;height:46px;flex:0 0 46px;border-radius:10px;background:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:22px;border:1px solid rgba(0,0,0,.08)}
+.verdict-title{font-weight:750;font-size:16.5px}
+.verdict-sub{font-size:14px;margin-top:3px}
+.verdict-disc{font-size:12.5px;opacity:.85;margin-top:5px}
+.reasons-list{display:grid;gap:7px;margin-bottom:14px}
+.reason-row{padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:#fbfdfc;font-size:13.5px}
+.tab-bar{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.out-tab-btn,.mcp-tab-btn,.tld-btn{background:#fff;border:1px solid var(--line);border-radius:8px;padding:7px 13px;font:600 13px inherit;color:var(--muted);cursor:pointer;min-height:36px}
+.out-tab-btn.active,.mcp-tab-btn.active,.tld-btn.active{background:var(--brand);color:#fff;border-color:var(--brand)}
+.kv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:8px}
+.kv-card{border:1px solid var(--line);border-radius:9px;padding:11px 13px;background:#fbfdfc}
+.kv-k{font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+.kv-v{font-size:14.5px;font-weight:650;margin-top:3px;word-break:break-word}
+.sub-block{margin-top:14px;padding:12px 14px;border:1px solid var(--line);border-radius:9px;background:#fbfdfc}
+.sub-block h4{margin:0 0 8px;font-size:14px}
+.clean-list{margin:0;padding-left:18px;font-size:13.5px}
+.clean-list li{margin:4px 0}
+.muted-inline{color:var(--muted);word-break:break-all}
+.alert-box{margin-top:12px;padding:11px 13px;border-radius:8px;font-size:13.5px}
+.alert-box.bad{background:var(--bad-bg);border:1px solid var(--bad-border);color:var(--bad-ink)}
+.fine-note{margin:10px 0 0;font-size:12.5px;color:var(--muted)}
+.rcpt-meta{font-size:13px;font-weight:600;color:var(--muted);margin:4px 0 10px}
+.rcpt-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:12px}
+.verify-badge{font-size:13.5px;font-weight:700}
+.verify-badge.ok{color:var(--good-ink)}
+.verify-badge.bad{color:var(--bad-ink)}
+.json-pre,.code-pre{background:#0d1c16;color:#d6f5e7;padding:15px;border-radius:10px;overflow-x:auto;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.section{margin:40px 0}
+.section h2{margin:0 0 8px;font-size:25px;letter-spacing:-.02em}
+.section-lead{margin:0 0 16px;color:var(--muted);max-width:68ch;font-size:15px}
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
+table{width:100%;border-collapse:collapse;font-size:14px;min-width:680px}
+th,td{padding:11px 13px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:normal;word-break:normal}
+thead th{background:#eef7f3;font-size:12.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+tbody th{white-space:nowrap;font-weight:700;min-width:140px}
+tr:last-child th,tr:last-child td{border-bottom:none}
+.mini-btn{background:var(--brand-soft);color:var(--brand-dark);border:1px solid #a7f3d0;border-radius:6px;padding:5px 10px;font:650 12.5px inherit;cursor:pointer;white-space:nowrap}
+.mini-btn:hover{background:var(--brand);color:#fff;border-color:var(--brand)}
+.pricing-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:18px}
+.tier-card{position:relative;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:20px;display:flex;flex-direction:column;justify-content:space-between}
+.tier-card.featured{border:2px solid var(--brand);box-shadow:0 12px 28px rgba(4,120,87,.1)}
+.tier-badge{position:absolute;top:14px;right:14px;font-size:11px;font-weight:750;text-transform:uppercase;letter-spacing:.04em;background:var(--brand);color:#fff;padding:3px 8px;border-radius:999px}
+.tier-name{font-size:17px;font-weight:750;margin:0}
+.tier-price{font-size:32px;font-weight:800;letter-spacing:-.03em;margin:10px 0 2px}
+.tier-price span{font-size:14px;font-weight:500;color:var(--muted)}
+.tier-approx{font-size:12.5px;color:var(--muted);margin:0 0 12px}
+.tier-list{list-style:none;padding:0;margin:0 0 18px;font-size:13.5px}
+.tier-list li{padding:6px 0;border-top:1px dashed var(--line)}
+.tier-btn{display:block;text-align:center;padding:10px 14px;border-radius:8px;text-decoration:none;font-weight:650;font-size:14px;background:var(--brand-soft);color:var(--brand-dark);border:1px solid #a7f3d0}
+.tier-btn:hover{background:var(--brand);color:#fff;border-color:var(--brand)}
+.tier-card.featured .tier-btn{background:var(--brand);color:#fff;border-color:var(--brand)}
+.tier-card.featured .tier-btn:hover{background:var(--brand-dark)}
+footer{border-top:1px solid var(--line);margin-top:52px;padding:26px 0 40px;color:var(--muted);font-size:13.5px}
+.foot-links{display:flex;flex-wrap:wrap;gap:8px 18px;margin:10px 0 14px}
+.foot-badges{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-top:12px}
+@media(max-width:980px){.pricing-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){
+  .sniper-form{grid-template-columns:1fr}
+  .pricing-grid{grid-template-columns:1fr}
+  .hero{padding:28px 0 18px}
+}
+</style>
 </head>
 <body>
-<header><div class="wrap" style="display:flex;justify-content:space-between;align-items:center;padding:0">
-<div class="logo">DomainDrop&nbsp;Radar</div>
-<nav><a href="#pricing">Pricing</a><a href="/docs">Docs</a><a href="/guides/index">Guides</a><a href="mailto:support@market-insight-global.com">Contact</a>
-</nav>
-</div></header>
+<header>
+  <div class="wrap nav-row">
+    <a class="brand" href="/"><span class="brand-dot" aria-hidden="true"></span>DropRadar</a>
+    <nav aria-label="Main">
+      <a href="#sniper">Domain Sniper</a>
+      <a href="#shortlist">Live Shortlist</a>
+      <a href="#mcp">MCP Setup</a>
+      <a href="#pricing">Pricing</a>
+      <a href="/docs">Docs</a>
+      <a href="/guides/index">Guides</a>
+      <a href="/tools/domain-drop-calculator">Drop Calculator</a>
+      <a class="nav-cta" href="/docs#get-access">Free API Key</a>
+    </nav>
+  </div>
+</header>
 
 <main class="wrap">
-<h1>Dated domain deletion lists from NIC Chile and Afnic.</h1>
-<p class="sub">Read .cl and .fr deletion lists, replay retained snapshots, and save a shortlist. Check dated registry evidence before deciding whether a domain is worth pursuing.</p>
-<p><a class="cta" href="/docs#get-access">Get a free API key</a><span class="badge">no card needed</span></p>
-<p class="mcp-compatible">Works with Claude, Cursor and other MCP clients.</p>
+  <section class="hero">
+    <div class="eyebrow">DropRadar v2.0 | Clean-Authority Global Drop Sniper</div>
+    <h1>Filter expired domains for real authority. Skip spam hijacks in 2 seconds.</h1>
+    <p class="hero-sub">Evaluate any domain or scan real registry drops against our local 1,000,000-domain Tranco index, live Wikipedia editorial citations, Wayback URL-slug anti-spam screening, live RDAP lifecycle, and Ed25519 signed receipts over Web, REST, and keyless MCP.</p>
+    <div class="proof-strip">
+      <span><strong>15 free keyless MCP calls/day</strong> (zero signup)</span>
+      <span><strong>1,000,000 Tranco domains</strong> indexed locally (&lt;1ms)</span>
+      <span><strong>ICANN CZDS + Afnic .fr + NIC .cl + .ee</strong> feeds</span>
+    </div>
+  </section>
 
-<section class="mcp-setup" aria-labelledby="connect-agent">
-  <h2 id="connect-agent">Connect your agent</h2>
-  <p>MCP URL <code class="mcp-url">https://consensus-protocol-v4.org/mcp</code></p>
-  <p>Replace <code>YOUR_KEY</code> with your free API key.</p>
-  <details>
-    <summary>Claude Code</summary>
-    <p>Run this command in your terminal.</p>
-    <pre tabindex="0"><code>claude mcp add --transport http dropradar https://consensus-protocol-v4.org/mcp --header &quot;Authorization: Bearer YOUR_KEY&quot;</code></pre>
-  </details>
-  <details>
-    <summary>Cursor</summary>
-    <p>Add this server to your Cursor <code>mcp.json</code>.</p>
-    <pre tabindex="0"><code>{
-  &quot;mcpServers&quot;: {
-    &quot;dropradar&quot;: {
-      &quot;url&quot;: &quot;https://consensus-protocol-v4.org/mcp&quot;,
-      &quot;headers&quot;: {
-        &quot;Authorization&quot;: &quot;Bearer YOUR_KEY&quot;
-      }
-    }
-  }
-}</code></pre>
-  </details>
-  <details>
-    <summary>Claude Desktop</summary>
-    <p>With Node.js installed, add this server to <code>claude_desktop_config.json</code> and restart Claude Desktop.</p>
-    <pre tabindex="0"><code>{
-  &quot;mcpServers&quot;: {
-    &quot;dropradar&quot;: {
-      &quot;command&quot;: &quot;npx&quot;,
-      &quot;args&quot;: [
-        &quot;-y&quot;,
-        &quot;mcp-remote&quot;,
-        &quot;https://consensus-protocol-v4.org/mcp&quot;,
-        &quot;--header&quot;,
-        &quot;Authorization:${AUTH_HEADER}&quot;
-      ],
-      &quot;env&quot;: {
-        &quot;AUTH_HEADER&quot;: &quot;Bearer YOUR_KEY&quot;
-      }
-    }
-  }
-}</code></pre>
-  </details>
-  
-</section>
+  <section id="sniper" class="panel" aria-labelledby="sniper-h2">
+    <div class="panel-head">
+      <div>
+        <h2 id="sniper-h2">Live Clean-Authority Domain Sniper</h2>
+        <p>Audit any domain right now with zero signup, or load the synthetic Wayback spam-hijack demo.</p>
+      </div>
+      <a class="btn-secondary" href="/.well-known/dropradar-signing-key.json">Public Ed25519 Key</a>
+    </div>
 
+    <div class="presets">
+      <span>Try instantly:</span>
+      <button type="button" id="preset-live" class="preset-btn">Live Authority Domain (stripe.com) <span class="tag-live">LIVE</span></button>
+      <button type="button" id="preset-spam" class="preset-btn">Synthetic Spam-Hijacked Drop (Casino + Pharma) <span class="tag-bad">GRADE F</span></button>
+    </div>
 
-<h2>Sample from NIC Chile</h2>
-<p>Selected fields from the .cl deletion snapshot retrieved on December 2, 2026. A listed deletion does not confirm current registration availability.</p>
-<pre class="registration-example">POST /v1/drops/cl-deletions
-{"snapshot_day":"2026-12-02","limit":1}
+    <form id="sniper-form" class="sniper-form">
+      <div class="field">
+        <label for="sniper-domain">Domain to evaluate (any TLD)</label>
+        <input id="sniper-domain" name="domain" type="text" placeholder="stripe.com or candidate.org" autocomplete="off" spellcheck="false">
+      </div>
+      <button type="submit" id="sniper-submit" class="btn-primary">Run Clean-Authority Check</button>
+    </form>
+    <div id="sniper-status" class="status-msg" aria-live="polite"></div>
 
-{
-  "status": "replayed",
-  "source": {"publisher":"NIC Chile","snapshot_day":"2026-12-02"},
-  "items": [{"domain":"18etc.cl"}],
-  "next_cursor": "18etc.cl"
-}</pre>
-<h2>Deletion and registration evidence</h2>
-<table>
-<tr><th>MCP tool</th><th>What it returns</th></tr>
-<tr><td><code>drop_cl_deletions</code></td><td>NIC Chile deletion snapshots and separately dated registration evidence for an exact name.</td></tr>
-<tr><td><code>drop_fr_deletion_history</code></td><td>Afnic monthly deletion history and retained deletion evidence for an exact name.</td></tr>
-<tr><td><code>drop_shortlist</code></td><td>Save and replay a shortlist with available registry evidence.</td></tr>
-</table>
+    <div id="sniper-result" hidden>
+      <div id="verdict-banner" class="verdict-banner"></div>
+      <div id="reasons-list" class="reasons-list"></div>
+      <div class="tab-bar" role="tablist" aria-label="Sniper result tabs">
+        <button type="button" class="out-tab-btn active" data-tab="authority" role="tab" aria-selected="true">Authority &amp; Verdict</button>
+        <button type="button" class="out-tab-btn" data-tab="wayback" role="tab" aria-selected="false">Wayback Slug Screen &amp; RDAP</button>
+        <button type="button" class="out-tab-btn" data-tab="brand" role="tab" aria-selected="false">Brandability &amp; Trademark</button>
+        <button type="button" class="out-tab-btn" data-tab="receipt" role="tab" aria-selected="false">Signed Receipt (Ed25519)</button>
+      </div>
+      <div id="out-tab-panel"></div>
+    </div>
+    <p class="fine-note">Informational domain research only; verify registrar availability, pricing, and USPTO/EUIPO trademarks before purchasing. RDAP 404 never guarantees standard-price availability.</p>
+  </section>
 
-<h2 id="pricing">Pricing</h2>
-<div class="grid pricing-grid">
-<div class="card"><h3>Scout</h3><div class="price">€0</div>
-<ul class="feat"><li>20 API calls/month</li><li>Latest source snapshot</li><li>Registry deletion evidence</li></ul></div>
-<div class="card"><h3>Starter</h3><div class="price">€9</div><div>per month</div>
-<ul class="feat"><li>500 calls/month</li><li>Latest source snapshot</li><li>Saved shortlists</li><li>Dated deletion replay</li></ul>
-<a class="btn" href="/pay/starter">Choose Starter</a></div>
-<div class="card hl"><h3>Builder</h3><div class="price">€19</div><div>per month</div>
-<ul class="feat"><li>1,500 calls/month</li><li>Latest source snapshot</li><li>Saved shortlists</li><li>Dated deletion replay</li></ul>
-<a class="btn" href="/pay/builder">Choose Builder</a></div>
-<div class="card"><h3>Pro</h3><div class="price">€49</div><div>per month</div>
-<ul class="feat"><li>5,000 calls/month</li><li>DFS backlinks + spam score</li><li>Niche filters</li></ul>
-<a class="btn" href="/pay/pro">Choose Pro</a></div>
-</div>
-<p>Need more capacity? <a href="mailto:support@market-insight-global.com">Contact us</a>.</p>
+  <section id="shortlist" class="section">
+    <h2>Live Clean-Authority Registry Shortlist</h2>
+    <p class="section-lead" id="shortlist-meta">Loading live Afnic .fr, NIC Chile .cl, .ee, Tranco Top-1M, and ICANN CZDS gTLD feed status...</p>
+    <div class="tab-bar" role="group" aria-label="Filter shortlist by TLD">
+      <button type="button" class="tld-btn active" data-tld="all">All Feeds</button>
+      <button type="button" class="tld-btn" data-tld="fr">.fr (Afnic Open Data)</button>
+      <button type="button" class="tld-btn" data-tld="cl">.cl (NIC Chile)</button>
+      <button type="button" class="tld-btn" data-tld="ee">.ee (Zone Removals)</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th scope="col">Domain</th><th scope="col">TLD</th><th scope="col">Shortlist Score</th><th scope="col">Authority / Shape</th><th scope="col">Registry Feed</th><th scope="col">Action</th></tr>
+        </thead>
+        <tbody id="shortlist-tbody"></tbody>
+      </table>
+    </div>
+  </section>
 
-<h2>Built for agents too</h2>
-<p>MCP tool manifest at <code>/.well-known/mcp-manifest.json</code> — agents autodiscover us.
-The manifest also lists .ee DNS delegation observations and archive evidence tools.</p>
+  <section id="mcp" class="section">
+    <h2>Zero-Config MCP Setup (Works Immediately Without a Key)</h2>
+    <p class="section-lead">Connect Claude Code, Cursor, Claude Desktop, or domain-hunting agents directly to <code>https://consensus-protocol-v4.org/mcp</code>. Six read-only tools work immediately for 15 calls/IP/UTC day without signup.</p>
+    <div class="tab-bar">
+      <button type="button" class="mcp-tab-btn active" data-mcp="claude_code">Claude Code</button>
+      <button type="button" class="mcp-tab-btn" data-mcp="cursor">Cursor</button>
+      <button type="button" class="mcp-tab-btn" data-mcp="claude_desktop">Claude Desktop</button>
+      <button type="button" class="mcp-tab-btn" data-mcp="curl">cURL (Keyless)</button>
+    </div>
+    <pre id="mcp-code" class="code-pre"></pre>
+    <p class="fine-note">Focused 8-tool MCP v2.0.0 surface: <code>drop_clean_shortlist</code>, <code>drop_evaluate_domain</code>, <code>drop_verify_receipt</code>, <code>drop_feed_status</code>, <code>drop_cl_deletions</code>, <code>drop_fr_deletion_history</code>, <code>drop_shortlist</code>, and <code>drop_account_status</code>.</p>
+    <div style="margin-top:10px"><button type="button" id="mcp-copy" class="btn-secondary">Copy snippet</button></div>
+  </section>
+
+  <section class="section">
+    <h2>How DropRadar Compares to 2026 Expired-Domain Tools</h2>
+    <p class="section-lead">Built specifically for automated AI agents, SEO agencies, and domain investors who want structured JSON, keyless MCP access, and cryptographic audit trails instead of manual browser exports.</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th scope="col">Platform</th><th scope="col">API &amp; Native MCP</th><th scope="col">Anti-Spam &amp; Authority Signals</th><th scope="col">Published Entry Price</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">DropRadar v2.0.0</th>
+            <td>REST + Streamable HTTP MCP (15 keyless calls/day free)</td>
+            <td>Local Tranco 1M, live Wikipedia citations (nofollow), Wayback URL-slug screen, live RDAP, Ed25519 receipts</td>
+            <td>EUR 29 / 59 / 99 per month</td>
+          </tr>
+          <tr>
+            <th scope="row">Karma.Domains</th>
+            <td>API &amp; MCP gated to Pro plan</td>
+            <td>Wayback content checks, Majestic/Ahrefs-style metrics in web UI</td>
+            <td>Pro at $57.99/mo (lower tiers exclude API/MCP)</td>
+          </tr>
+          <tr>
+            <th scope="row">ExpiredDomains.net</th>
+            <td>Web UI only (no REST API or MCP)</td>
+            <td>Large raw pending-delete tables, manual filtering required</td>
+            <td>Free web account</td>
+          </tr>
+          <tr>
+            <th scope="row">SpamZilla</th>
+            <td>Web SaaS exports (no native MCP server)</td>
+            <td>Automated spam score + third-party backlink indices</td>
+            <td>Monthly web SaaS subscription</td>
+          </tr>
+          <tr>
+            <th scope="row">DIY WHOIS / CDX scripts</th>
+            <td>Custom scripts you maintain</td>
+            <td>Manual Wayback rate-limit handling, no Tranco index or receipts</td>
+            <td>Free (engineering time)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="pricing" class="section">
+    <h2>Transparent Monthly Pricing for Domain Hunters &amp; AI Agents</h2>
+    <p class="section-lead">Test 6 read-only MCP tools free every day with zero signup. Upgrade for higher evaluation quotas, dated historical replay, saved watchlists, and full ICANN CZDS multi-gTLD diff streams.</p>
+    <div class="pricing-grid">
+      <div class="tier-card">
+        <div>
+          <h3 class="tier-name">Scout Free</h3>
+          <div class="tier-price">€0</div>
+          <p class="tier-approx">Forever free | no card needed</p>
+          <ul class="tier-list">
+            <li><strong>15 keyless MCP calls/day</strong> per IP</li>
+            <li><strong>20 verified evaluations/mo</strong></li>
+            <li>Live Tranco 1M + Wikipedia + Wayback</li>
+            <li>Latest .fr / .cl / .ee shortlist</li>
+          </ul>
+        </div>
+        <a class="tier-btn" href="/docs#get-access">Get Free Key</a>
+      </div>
+
+      <div class="tier-card">
+        <div>
+          <h3 class="tier-name">Starter</h3>
+          <div class="tier-price">€29<span>/mo</span></div>
+          <p class="tier-approx">approx. $31 USD/month</p>
+          <ul class="tier-list">
+            <li><strong>1,000 evaluations/month</strong></li>
+            <li>Full daily Clean-Authority Shortlist</li>
+            <li><strong>25 saved watchlist domains</strong></li>
+            <li>Dated .fr / .cl replay + Ed25519 receipts</li>
+          </ul>
+        </div>
+        <a class="tier-btn" href="/pay/starter">Choose Starter</a>
+      </div>
+
+      <div class="tier-card featured">
+        <span class="tier-badge">Most Popular</span>
+        <div>
+          <h3 class="tier-name">Builder</h3>
+          <div class="tier-price">€59<span>/mo</span></div>
+          <p class="tier-approx">approx. $64 USD/month</p>
+          <ul class="tier-list">
+            <li><strong>5,000 evaluations/month</strong></li>
+            <li><strong>100 saved watchlist domains</strong></li>
+            <li>Historical replay + Wikipedia filters</li>
+            <li>Production Ed25519 receipts</li>
+          </ul>
+        </div>
+        <a class="tier-btn" href="/pay/builder">Choose Builder</a>
+      </div>
+
+      <div class="tier-card">
+        <div>
+          <h3 class="tier-name">Pro</h3>
+          <div class="tier-price">€99<span>/mo</span></div>
+          <p class="tier-approx">approx. $107 USD/month</p>
+          <ul class="tier-list">
+            <li><strong>25,000 evaluations/month</strong></li>
+            <li><strong>500 saved watchlist domains</strong></li>
+            <li>ICANN CZDS multi-gTLD diff streams</li>
+            <li>High-throughput REST &amp; MCP quotas</li>
+          </ul>
+        </div>
+        <a class="tier-btn" href="/pay/pro">Choose Pro</a>
+      </div>
+    </div>
+    <p class="fine-note">All legacy <code>/v1/drops/*</code> REST endpoints remain supported on every tier. See <a href="/docs">API &amp; MCP documentation</a>.</p>
+  </section>
+</main>
 
 <footer>
-DropRadar · operated by Open Agents · support@market-insight-global.com<br>
-<a href="/terms">Terms</a> · <a href="/privacy">Privacy</a><br>
-Sources include NIC Chile, Afnic, Wayback Machine and <a href="https://ee-domains.sqroot.eu/">ee-domains by Ando Roots</a>, derived from the Estonian Internet Foundation zone file under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
-Not affiliated with those services. © 2026 Open Agents
-<br>
-<a href="https://serverdex.io/server/org-consensus-protocol-v4-drop-radar?utm_source=badge"><img src="https://serverdex.io/brand/badge.svg" alt="DropRadar listed on Serverdex" width="123" height="40" loading="lazy"></a>
+  <div class="wrap">
+    <div><strong>DropRadar</strong> | Clean-Authority Global Drop Sniper | Operated by Evelaina MB (Open Agents)</div>
+    <div style="margin-top:4px">Sources include Afnic (.fr open data), NIC Chile (.cl), Tranco Top-1M, Wikipedia, Wayback Machine, RDAP, ICANN CZDS, and <a href="https://ee-domains.sqroot.eu/" rel="noopener">ee-domains by Ando Roots</a> (derived from the Estonian Internet Foundation zone file under <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">CC BY 4.0</a>). Not affiliated with those services.</div>
+    <div class="foot-links">
+      <a href="/docs">API Docs</a>
+      <a href="/guides/index">Guides</a>
+      <a href="/tools/domain-drop-calculator">Drop Calculator</a>
+      <a href="/.well-known/dropradar-signing-key.json">Signing Key</a>
+      <a href="/terms">Terms</a>
+      <a href="/privacy">Privacy</a>
+    </div>
+    <div class="foot-badges">
+      <a href="https://glama.ai/mcp/connectors/org.consensus-protocol-v4/drop-radar" rel="noopener">Listed on Glama</a>
+      <a href="https://serverdex.io/server/org-consensus-protocol-v4-drop-radar?utm_source=badge" rel="noopener"><img src="https://serverdex.io/brand/badge.svg" alt="DropRadar listed on Serverdex" width="123" height="40" loading="lazy"></a>
+    </div>
+  </div>
 </footer>
-</main>
 </body>
 </html>

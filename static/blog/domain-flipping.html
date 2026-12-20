@@ -17,12 +17,13 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
-<link rel="stylesheet" href="/static/content.css">
+<link rel="stylesheet" href="/static/content.css?v=20261220j">
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "c953ea4a57cd4903836560399436d1d9"}'></script>
 </head>
 <body>
 <header><div class="wrap head-row">
-<a class="logo" href="/">DomainDrop Radar</a>
-<nav><a href="/#pricing">Pricing</a><a href="/docs">Docs</a><a href="mailto:support@market-insight-global.com">Contact</a></nav>
+<a class="logo" href="/">DropRadar</a>
+<nav aria-label="Main"><a href="/">Domain Sniper</a><a href="/#pricing">Pricing</a><a href="/docs">Docs</a><a href="/guides/index">Guides</a><a href="/tools/domain-drop-calculator">Drop Calculator</a></nav>
 </div></header>
 
 <main class="wrap">
@@ -39,31 +40,22 @@
 
 <section class="product-block">
 <div class="product-copy">
-<h2>Dated deletion lists from NIC Chile and Afnic</h2>
-<p>Read the latest .cl and .fr deletion lists on a free key. Starter and above add dated replay and saved shortlists.</p>
-<a class="cta" href="/docs#get-access">Get a free API key</a>
+<h2>DropRadar v2.0 Clean-Authority Sniper</h2>
+<p>Evaluate any dropping domain against our local Tranco Top-1M index, live Wikipedia citations (rel=nofollow), Wayback CDX URL-slug anti-spam screen, and live RDAP lifecycle. Try 6 read-only MCP tools keyless (15 calls/IP/UTC day); paid plans start at EUR 29/mo.</p>
+<a class="cta" href="/">Run the live Domain Sniper</a>
 </div>
 <div class="product-visual">
-<p class="caption">NIC Chile deletion snapshot retrieved on December 2, 2026. Replace YOUR_KEY with your API key. Replaying a dated snapshot needs Starter or above. On a free key, send <code>{}</code> for the latest list.</p>
-<pre>POST /v1/drops/cl-deletions
-Authorization: Bearer YOUR_KEY
-Content-Type: application/json
+<p class="caption">Keyless MCP call (<code>POST /mcp</code> -&gt; <code>drop_evaluate_domain</code>) returning Clean-Authority Score and Ed25519 receipt:</p>
+<pre class="registration-example">POST /v1/sniper/evaluate
+{"domain": "candidate-domain.org"}
 
 {
-  "snapshot_day": "2026-12-02",
-  "limit": 1
-}</pre>
-<p class="caption">Selected fields from the response's <code>data</code> object. The full response contains <code>ok</code>, <code>data</code> and <code>meta</code>.</p>
-<pre>{
-  "status": "replayed",
-  "source": {
-    "publisher": "NIC Chile",
-    "snapshot_day":"2026-12-02"
-  },
-  "items": [
-    {"domain":"18etc.cl"}
-  ],
-  "next_cursor": "18etc.cl"
+  "clean_authority_score": 78,
+  "grade": "B",
+  "verdict": "STRONG_CANDIDATE",
+  "availability": {"status": "AVAILABLE_UNVERIFIED_CHECK_REGISTRAR"},
+  "wayback_url_slug_screen": {"spam_flags": []},
+  "signed_receipt": {"issuer_key_pinned": true}
 }</pre>
 </div>
 </section>
@@ -121,8 +113,8 @@ Content-Type: application/json
 </article>
 
 <footer>
-DropRadar · operated by Open Agents · support@market-insight-global.com<br>
-<a href="/terms">Terms</a> · <a href="/privacy">Privacy</a>
+DropRadar | Operated by Evelaina MB (Open Agents)
+<div class="foot-links"><a href="/">Home</a><a href="/docs">Docs</a><a href="/guides/index">Guides</a><a href="/tools/domain-drop-calculator">Drop Calculator</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></div>
 </footer>
 </main>
 </body>
