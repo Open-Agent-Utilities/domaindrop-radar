@@ -204,22 +204,37 @@ def run_czds_sync() -> dict[str, Any]:
                 tld = link.rstrip("/").split("/")[-1].replace(".zone", "").lower()
                 if not re.fullmatch(r"[a-z0-9-]{2,24}", tld):
                     continue
+                # Skip TLD if already successfully synced today (UTC)
+                prev_run = conn.execute("SELECT last_sync_utc, status FROM czds_sync_runs WHERE tld=?", (tld,)).fetchone()
+                if prev_run and prev_run[1] == "ok" and str(prev_run[0]).startswith(today):
+                    continue
                 cur_doms = CZDS_DATA_DIR / f"{tld}.current.domains"
                 prev_doms = CZDS_DATA_DIR / f"{tld}.prev.domains"
-                tmp_fd, tmp_name = tempfile.mkstemp(prefix=f".{tld}_raw_", suffix=".zone.gz", dir=str(CZDS_DATA_DIR))
-                os.close(tmp_fd)
-                tmp_raw = Path(tmp_name)
-                try:
-                    with client.stream("GET", link, headers=headers) as r:
-                        r.raise_for_status()
-                        with open(tmp_raw, "wb") as out_f:
-                            for chunk in r.iter_raw(chunk_size=1024 * 1024):
-                                out_f.write(chunk)
-                    if cur_doms.exists():
-                        os.replace(str(cur_doms), str(prev_doms))
-                    total_domains = _extract_sorted_domains(tmp_raw, tld, cur_doms)
-                finally:
-                    tmp_raw.unlink(missing_ok=True)
+                total_domains = None
+                last_err = None
+                for attempt in range(1, 4):
+                    tmp_fd, tmp_name = tempfile.mkstemp(prefix=f".{tld}_raw_", suffix=".zone.gz", dir=str(CZDS_DATA_DIR))
+                    os.close(tmp_fd)
+                    tmp_raw = Path(tmp_name)
+                    try:
+                        with client.stream("GET", link, headers=headers) as r:
+                            r.raise_for_status()
+                            with open(tmp_raw, "wb") as out_f:
+                                for chunk in r.iter_raw(chunk_size=1024 * 1024):
+                                    out_f.write(chunk)
+                        if cur_doms.exists():
+                            os.replace(str(cur_doms), str(prev_doms))
+                        total_domains = _extract_sorted_domains(tmp_raw, tld, cur_doms)
+                        last_err = None
+                        break
+                    except Exception as exc:
+                        last_err = exc
+                        print(f"[czds] .{tld} attempt {attempt}/3 failed: {type(exc).__name__}: {exc}", flush=True)
+                    finally:
+                        tmp_raw.unlink(missing_ok=True)
+                if last_err is not None or total_domains is None:
+                    print(f"[czds] .{tld} skipped after 3 attempts", flush=True)
+                    continue
 
                 removed_count = 0
                 if prev_doms.exists():
